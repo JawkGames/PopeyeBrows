@@ -162,40 +162,47 @@ export function itemMesh(k, letter) {
 
 // ───────── Düşman mermileri ─────────
 const PROJ_BUILD = {
-  ink: (s) => { s.stud(0x3b1f4a, 0, 0, 0, 0.26, 0.24, 0.24, { finish: 1 }); s.stud(0x5a2f6e, -0.12, 0.08, 0.1, 0.1, 0.1, 0.1, { finish: 1 }); },
-  ink2: (s) => { s.stud(0x0f2a24, 0, 0, 0, 0.32, 0.3, 0.3, { finish: 1 }); s.stud(0x1f4a3e, 0.12, 0.1, 0.12, 0.12, 0.12, 0.12, { finish: 1 }); },
-  bomb: (s) => { s.stud(0x1c1c22, 0, 0, 0, 0.28, 0.28, 0.28, { finish: 1 }); body(s, 0x55555e, 0.24, 0.08, 0.08, 0.08, [[0, 1], [1, 1]], { steps: 1, finish: 1 }); limb(s, 0xc9a26b, [[0, 0.3, 0, 0.02], [0.04, 0.42, 0, 0.015]]); },
-  cannon: (s) => { s.stud(0x202026, 0, 0, 0, 0.42, 0.42, 0.42, { finish: 1 }); s.stud(0x4a4a52, -0.15, 0.18, 0.25, 0.08, 0.08, 0.05, { finish: 1 }); },
+  star: (s) => { for (let i = 0; i < 5; i++) { const a = (i / 5) * tau + pi / 2; limb(s, 0xff8a3a, [[0, 0, 0, 0.09, 0.04], [cos(a) * 0.24, sin(a) * 0.24, 0, 0.02, 0.015]]); } s.stud(0xffc07a, 0, 0, 0.02, 0.08, 0.08, 0.05); for (let i = 0; i < 10; i++) { const a = (i / 10) * tau; s.stud(0xfff0d0, cos(a) * 0.12, sin(a) * 0.12, 0.04, 0.015, 0.015, 0.01); } },
   ice: (s) => { for (let i = 0; i < 5; i++) s.stud(0xbfeaff, cos(i * 1.3) * 0.1, sin(i * 2.1) * 0.1, sin(i) * 0.08, 0.16, 0.13, 0.13, { n: 6, m: 4, finish: 1 }); },
   bone: (s) => { limb(s, 0xf1ead2, [[-0.3, 0, 0, 0.05], [0.3, 0, 0, 0.05]]); for (const x of [-0.32, 0.32]) for (const y of [-0.06, 0.06]) s.stud(0xf1ead2, x, y, 0, 0.07, 0.07, 0.07); },
-  icicle: (s) => { body(s, 0xcff3ff, -0.6, 0.75, 0.2, 0.2, [[0, 0.02], [0.7, 0.8], [1, 1]], { steps: 5, finish: 1 }); },
+  egg: (s) => { body(s, 0xfff4e0, -0.3, 0.62, 0.24, 0.24, [[0, 0.03], [0.15, 0.75], [0.45, 1], [0.8, 0.8], [1, 0.03]], { steps: 8 }); for (let i = 0; i < 8; i++) s.stud(0x9aa6c8, cos(i * 2.3) * 0.2, -0.15 + (i % 4) * 0.1, sin(i * 2.3) * 0.2, 0.04, 0.04, 0.02); },
+  pbomb: (s) => { s.stud(0x3c3f4c, 0, 0, 0, 0.32, 0.31, 0.31, { finish: 0.7 }); for (let i = 0; i < 12; i++) { const a = i * 2.39996, y = 1 - (i + 0.5) / 6, rr = Math.sqrt(Math.max(0, 1 - y * y)); s.stud(0x5a5e6e, cos(a) * rr * 0.3, y * 0.3, sin(a) * rr * 0.3, 0.05, 0.05, 0.05, { finish: 0.8 }); } limb(s, 0xc9a26b, [[0, 0.3, 0, 0.02], [0.04, 0.4, 0, 0.015]]); },
+  urchin: (s) => { s.stud(0x4a2a5a, 0, 0, 0, 0.22, 0.22, 0.22); for (let i = 0; i < 26; i++) { const a = i * 2.39996, y = 1 - (i + 0.5) / 13, rr = Math.sqrt(Math.max(0, 1 - y * y)); limb(s, 0x2a1a3a, [[cos(a) * rr * 0.2, y * 0.2, sin(a) * rr * 0.2, 0.035], [cos(a) * rr * 0.42, y * 0.42, sin(a) * rr * 0.42, 0.004]], { n: 6, steps: 3 }); } },
 };
-export function projMesh(kind) {
-  if (kind === 'orb' || kind === 'skull') {
-    const g = new T.Group();
-    const s = new Sculpt();
-    if (kind === 'orb') {
-      s.stud(0xfff5b0, 0, 0, 0, 0.2, 0.2, 0.2);
-    } else {
-      s.stud(0xb8ffcf, 0, 0, 0, 0.3, 0.28, 0.28);
-      for (const sd of [-1, 1]) s.stud(0x0a2a14, sd * 0.11, 0.03, 0.22, 0.08, 0.09, 0.05);
-      s.stud(0x0a2a14, 0, -0.12, 0.24, 0.05, 0.04, 0.03);
-    }
-    g.add(new T.Mesh(once('pg_' + kind, () => s.geo()), GLOW));
-    const halo = new T.Mesh(once('halo', () => new T.SphereGeometry(1, 16, 12)), once('haloMat_' + kind, () => new T.MeshBasicMaterial({ color: kind === 'orb' ? 0xffe680 : 0x6aff9c, transparent: true, opacity: 0.28, depthWrite: false, blending: T.AdditiveBlending })));
-    halo.scale.setScalar(kind === 'orb' ? 0.4 : 0.55);
-    g.add(halo);
+const GLOW_PROJ = {
+  fire: [0xff6a1a, 0xffd04a, 0.3], pearl: [0xfff6fb, 0xffc0e8, 0.26], orb: [0xfff5b0, 0xffe680, 0.2],
+};
+const glowMat = (c) => once('gm' + c, () => new T.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.3, depthWrite: false, blending: T.AdditiveBlending }));
+const sphere = () => once('halo', () => new T.SphereGeometry(1, 16, 12));
+export function projMesh(kind, carry) {
+  const g = new T.Group();
+  if (GLOW_PROJ[kind]) {
+    const [core, halo, r] = GLOW_PROJ[kind];
+    const m = new T.Mesh(sphere(), once('gc' + core, () => new T.MeshBasicMaterial({ color: core, toneMapped: false })));
+    m.scale.setScalar(r * 0.7);
+    const h = new T.Mesh(sphere(), glowMat(halo));
+    h.scale.setScalar(r * 1.5);
+    g.add(m, h);
+    return g;
+  }
+  if (kind === 'bubble') {
+    // Taş Devlerin kabarcığı: saydam küre, içinde taşıdığı şey görünür
+    const b = new T.Mesh(sphere(), once('bubbleMat', () => new T.MeshStandardMaterial({ color: 0xd9f6ff, transparent: true, opacity: 0.35, roughness: 0.05, emissive: 0x4fb6ff, emissiveIntensity: 0.2, depthWrite: false })));
+    b.scale.setScalar(0.6);
+    g.add(b);
+    const inner = carry === 'urchin' ? projMesh('urchin') : carry === 'j' ? null : carry ? itemMesh(carry) : null;
+    if (inner) { inner.scale.setScalar(carry === 'urchin' ? 0.9 : 0.75); g.add(inner); }
+    if (carry === 'j') { const m = new T.Mesh(sphere(), once('jcol', () => new T.MeshStandardMaterial({ color: 0x2f9a8a, roughness: 0.6 }))); m.scale.setScalar(0.25); g.add(m); }
     return g;
   }
   const geo = once('pg_' + kind, () => geoOf(PROJ_BUILD[kind]));
-  const g = new T.Group();
-  const m = new T.Mesh(geo, kind === 'ice' || kind === 'icicle' ? GLASS : MAT);
+  const m = new T.Mesh(geo, kind === 'ice' ? GLASS : MAT);
   m.castShadow = true;
   g.add(m);
-  if (kind === 'bomb' || kind === 'cannon') {
-    const sp = new T.Mesh(once('halo', () => new T.SphereGeometry(1, 16, 12)), once('spark', () => new T.MeshBasicMaterial({ color: 0xffd24a, toneMapped: false })));
+  if (kind === 'pbomb') {
+    const sp = new T.Mesh(sphere(), once('spark', () => new T.MeshBasicMaterial({ color: 0xffd24a, toneMapped: false })));
     sp.scale.setScalar(0.06);
-    sp.position.set(0.04, kind === 'bomb' ? 0.44 : 0.4, 0);
+    sp.position.set(0.04, 0.42, 0);
     sp.name = 'spark';
     g.add(sp);
   }
@@ -203,19 +210,34 @@ export function projMesh(kind) {
 }
 
 // ───────── Tehlike görselleri ─────────
-export function tentacleMesh() {
+// Lav birikintisi: platform üstünde parlayan ince tabaka (genişlik ölçekle)
+export function lavaMesh() {
+  const g = new T.Group();
   const s = new Sculpt();
-  const pts = [];
-  for (let i = 0; i <= 12; i++) {
-    const t = i / 12;
-    pts.push([sin(t * 5) * 0.25, t * 14, 0, 0.75 * (1 - t * 0.85) + 0.02]);
-  }
-  limb(s, 0x2f9a7a, pts, { n: 16 });
-  for (let i = 0; i < 9; i++) s.stud(0x9ff0c8, sin(i * 0.55 * 5 / 9 * 1.6) * 0.25, 1 + i * 1.3, 0.55 - i * 0.05, 0.14 - i * 0.01, 0.14 - i * 0.01, 0.06);
-  const m = new T.Mesh(s.geo(), MAT);
-  m.castShadow = true;
-  return m;
+  s.loft(0xff6a1a, [[0, 0.001, 0.001], [0.02, 0.5, 0.42], [0.1, 0.48, 0.4], [0.14, 0.001, 0.001]], { n: 20 });
+  for (let i = 0; i < 6; i++) s.stud(0xffd04a, (i / 5 - 0.5) * 0.7, 0.12, sin(i * 2.7) * 0.2, 0.07, 0.04, 0.06);
+  g.add(new T.Mesh(once('lavaGeo', () => s.geo()), GLOW));
+  return g;
 }
-export function warnMesh() {
-  return new T.Mesh(once('warnGeo', () => new T.PlaneGeometry(1, 1)), new T.MeshBasicMaterial({ color: 0xff2a3a, transparent: true, opacity: 0.25, depthWrite: false, blending: T.AdditiveBlending }));
+// Hayalet alevi: yerden yükselen soğuk mavi-yeşil alev sütunu (y ölçeğiyle yanar/söner)
+export function flameMesh() {
+  const g = new T.Group();
+  const geo = once('flameGeo', () => geoOf((s) => {
+    for (let i = 0; i < 5; i++) { const a = (i / 5) * tau; limb(s, i % 2 ? 0x7affd0 : 0x3a9aff, [[cos(a) * 0.18, 0, sin(a) * 0.18, 0.16], [cos(a + 0.6) * 0.12, 0.6, sin(a + 0.6) * 0.12, 0.1], [cos(a + 1.2) * 0.05, 1.3 - (i % 3) * 0.12, sin(a + 1.2) * 0.05, 0.005]], { n: 8 }); }
+    s.stud(0xd8fff0, 0, 0.3, 0, 0.14, 0.3, 0.14);
+  }));
+  g.add(new T.Mesh(geo, GLOW));
+  return g;
+}
+// Taş Devlerin dikenli tavanı: batık gemi omurgası, altında sivri demirler
+export function ceilingMesh() {
+  const m = new Merge();
+  m.add(rbox(16.6, 0.5, 1.6, 0.08), 0x4a3a2e, { p: [0, 0.35, 0], grain: 0.9 });
+  m.add(rbox(16.6, 0.12, 1.66, 0.03), 0x2a2220, { p: [0, 0.1, 0] });
+  for (let i = 0; i < 9; i++) m.add(rbox(0.14, 0.55, 1.68, 0.03), 0x2e2420, { p: [-8 + i * 2, 0.36, 0] });
+  const cone = new T.ConeGeometry(0.16, 0.6, 8);
+  for (let i = 0; i < 33; i++) m.add(cone, 0x8a8f9a, { p: [-8 + i * 0.5, -0.2, 0.3 * ((i % 2) * 2 - 1) * 0.5], r: [pi, 0, 0], finish: 1 });
+  const g = new T.Group();
+  g.add(m.mesh());
+  return g;
 }

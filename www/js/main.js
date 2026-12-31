@@ -289,9 +289,12 @@ function hud() {
   if (p.rng) pw.push(`<span>🔭${'+'.repeat(p.rng)}</span>`);
   if (p.spinach > 0) pw.push(`<span>🥬${Math.ceil(p.spinach)}</span>`);
   set('#hPow', pw.join(''));
-  if (game.boss) {
-    const w = Math.max(0, game.boss.hp / game.boss.maxHp) * 100;
-    $('#hBoss i').style.width = w + '%';
+  if (game.bosses.length) {
+    // ikiz bosslarda çubuk iki gövdenin toplam canını gösterir
+    let hp = 0, max = 0;
+    for (const b of game.bosses) { hp += Math.max(0, b.state === 'gone' || b.state === 'dead' ? 0 : b.hp); max += b.maxHp; }
+    const w = Math.round((hp / max) * 1000) / 10;
+    if (hudCache.boss !== w) { hudCache.boss = w; $('#hBoss i').style.width = w + '%'; }
   }
 }
 

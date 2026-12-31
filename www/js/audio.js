@@ -127,6 +127,16 @@ export class Audio {
       case 'gameover': this.play('gameover'); break;
       case 'won': this.play('life'); this.play('fireworks'); break;
       case 'level': this.play('start'); break;
+      case 'thaw': case 'melt': this.play('free', { vol: 0.6, rate: 1.2 }); break;
+      case 'deflect': this.play('ding', { rate: 1.6, vol: 0.6 }); break;
+      case 'whirl': this.play('charge', { rate: 1.3 }); break;
+      case 'lava': case 'fizzle': this.play('splat', { vol: 0.5, rate: 0.7 }); break;
+      case 'hatch': case 'bubblePop': this.play('pop', { rate: 0.8 + Math.random() * 0.3 }); break;
+      case 'teleport': this.play('ghost', { rate: 1.4, vol: 0.7 }); break;
+      case 'wisp': this.play('summon', { rate: 1.3, vol: 0.6 }); break;
+      case 'bonusGet': this.play('letter'); break;
+      case 'arm': this.play('popper', { rate: 1.5, vol: 0.6 }); break;
+      case 'bossTier': this.play('bossatk', { rate: 0.8 }); break;
     }
   }
 }

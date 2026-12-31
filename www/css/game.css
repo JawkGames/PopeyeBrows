@@ -1,6 +1,6 @@
 /* Popeye Brows — arayüz (2B görseller geçici; sonra değiştirilecek) */
-@font-face { font-family: Fredoka; font-weight: 700; src: url(../lib/fredoka-latin-700-normal.woff2?v=0.01) format('woff2'); }
-@font-face { font-family: Fredoka; font-weight: 700; src: url(../lib/fredoka-latin-ext-700-normal.woff2?v=0.01) format('woff2'); unicode-range: U+0100-024F; }
+@font-face { font-family: Fredoka; font-weight: 700; src: url(../lib/fredoka-latin-700-normal.woff2?v=0.02) format('woff2'); }
+@font-face { font-family: Fredoka; font-weight: 700; src: url(../lib/fredoka-latin-ext-700-normal.woff2?v=0.02) format('woff2'); unicode-range: U+0100-024F; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #0d3550; touch-action: none; user-select: none; -webkit-user-select: none; }
 body { font-family: Fredoka, 'Arial Rounded MT Bold', Arial, sans-serif; color: #fff; }
@@ -10,7 +10,7 @@ button { font: inherit; color: inherit; border: 0; cursor: pointer; }
 
 /* Yükleme ekranı */
 #loading { position: fixed; inset: 0; z-index: 50; background: #0a2b44; }
-#loading .cov { position: absolute; inset: 0; background: url(../art/cover.webp?v=0.01) center / cover no-repeat; }
+#loading .cov { position: absolute; inset: 0; background: url(../art/cover.webp?v=0.02) center / cover no-repeat; }
 #loading .gray { filter: grayscale(1) brightness(0.85); }
 #loading .color { clip-path: inset(0 calc(100% - var(--p) * 100%) 0 0); }
 

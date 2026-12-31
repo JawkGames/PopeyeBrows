@@ -7,20 +7,21 @@ for (const li of only) {
   const g = new Game({ seed: 7 });
   g.startLevel(li);
   const dt = 1 / 120;
-  let t = 0, prevJump = 0, stats = { kick: 0, ball: 0, kill: 0, bonus: 0, bosshit: 0, hurry: 0, ride: 0 };
+  let t = 0, prevJump = 0, stats = { kick: 0, ball: 0, kill: 0, bonus: 0, bosshit: 0, hurry: 0, ride: 0, hatch: 0, explode: 0, teleport: 0, wisp: 0, whirl: 0, lava: 0, perch: 0, bubblePop: 0 };
   let wander = 1, wt = 0;
   while (t < 240 && g.state === 'play' || (g.state === 'clear')) {
     const p = g.p;
     p.inv = 99; // ölümsüz bot
     if (p.state === 'dead') { p.state = 'play'; }
     // hedef: en yakın normal düşman ya da top
-    const targets = g.enemies.filter(e => e.state !== 'dead' && e.kind !== 'hurry' && e.delay <= 0);
+    const targets = g.enemies.filter(e => e.state !== 'dead' && !['hurry', 'wisp', 'bonus', 'fireball'].includes(e.kind) && e.delay <= 0);
     let tg = null, best = 1e9;
+    const boss = g.bosses.find(b => b.state === 'fight') || null;
     for (const e of targets) { const d = Math.abs(e.x - p.x) + Math.abs(e.y - p.y) * 3; if (d < best) { best = d; tg = e; } }
-    if (g.boss && g.boss.state !== 'dead' && g.boss.state !== 'gone') {
+    if (boss) {
       const balls = targets.filter(e => e.state === 'ball');
       if (balls.length) tg = balls[0];
-      else if (!targets.length) tg = g.boss;
+      else if (!targets.length) tg = boss;
     }
     const inp = { left: 0, right: 0, jump: 0, jumpPressed: 0, fire: 0, firePressed: 0 };
     wt -= dt; if (wt <= 0) { wander = -wander; wt = 2 + Math.random() * 3; }
@@ -29,7 +30,7 @@ for (const li of only) {
       if (Math.abs(dy) < 1.2) {
         if (tg.state === 'ball') {
           // topun arkasına geç ve tekmele (topun boss/düşman tarafına)
-          const want = g.boss ? Math.sign(g.boss.x - tg.x) || 1 : (Math.abs(dx) > 1.6 ? Math.sign(dx) : Math.sign(dx));
+          const want = boss ? Math.sign(boss.x - tg.x) || 1 : (Math.abs(dx) > 1.6 ? Math.sign(dx) : Math.sign(dx));
           const side = tg.x - want * 1.4;
           if (Math.abs(p.x - side) > 0.3) { if (p.x < side) inp.right = 1; else inp.left = 1; }
           else { p.dir = want; inp.fire = 1; }
@@ -54,6 +55,6 @@ for (const li of only) {
   }
   const ok = t >= 1e8;
   if (!ok) fail++;
-  console.log(String(li + 1).padStart(2), ok ? 'BİTTİ' : 'BİTMEDİ(' + g.enemies.filter(e => e.state !== 'dead').length + ' kaldı' + (g.boss ? ', boss ' + Math.round(g.boss.hp) : '') + ')', JSON.stringify(stats));
+  console.log(String(li + 1).padStart(2), ok ? 'BİTTİ' : 'BİTMEDİ(' + g.enemies.filter(e => e.state !== 'dead').length + ' kaldı' + (g.bosses.length ? ', boss ' + g.bosses.map(b => Math.round(b.hp)).join('/') : '') + ')', JSON.stringify(stats));
 }
 console.log(fail ? fail + ' bölüm botla bitmedi (bot basit; sorun olmayabilir)' : 'Bot tüm bölümleri bitirdi');
