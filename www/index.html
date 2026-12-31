@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1,user-scalable=no" />
+    <meta name="theme-color" content="#0d4f7a" />
+    <link rel="icon" href="art/icon.png" />
+    <link rel="stylesheet" href="css/game.css?v=0.01" />
+    <title>Popeye Brows</title>
+  </head>
+  <body>
+    <canvas id="c" aria-hidden="true"></canvas>
+
+    <!-- Yükleme: kapak siyah-beyazdan soldan sağa renklenir -->
+    <div id="loading" style="--p:0">
+      <div class="cov gray"></div>
+      <div class="cov color"></div>
+    </div>
+
+    <!-- Oyun göstergesi -->
+    <div id="hud" hidden>
+      <div class="hl">
+        <div class="score"><span id="hScore">0</span></div>
+        <div class="row"><span class="lives" id="hLives"></span><span class="letters" id="hLetters"></span></div>
+        <div class="row pw" id="hPow"></div>
+      </div>
+      <div class="hc"><div id="hLevel"></div><div class="bossbar" id="hBoss" hidden><i></i></div></div>
+      <div class="hr">
+        <div class="best"><small data-l="hi"></small> <span id="hBest">0</span></div>
+        <div class="btns">
+          <button class="ib" id="bSound" aria-label="ses"></button>
+          <button class="ib" id="bPause" aria-label="duraklat">II</button>
+        </div>
+        <button class="ib fs" id="bFull" aria-label="tam ekran">⛶</button>
+      </div>
+    </div>
+    <div id="pops"></div>
+    <div id="banner"></div>
+
+    <!-- Dokunmatik tuşlar (tarayıcıda da görünür) -->
+    <div id="pad" hidden>
+      <div class="side l">
+        <div class="tb dir" data-act="left">◀</div>
+        <div class="tb dir" data-act="right">▶</div>
+      </div>
+      <div class="side r">
+        <div class="tb act fire" data-act="fire"><span>●</span></div>
+        <div class="tb act jump" data-act="jump"><span>▲</span></div>
+      </div>
+    </div>
+
+    <!-- Ekranlar -->
+    <div id="scr" hidden></div>
+    <div id="rotate" hidden><div>⟲</div><p data-l="rotate"></p></div>
+
+    <script type="module" src="js/main.js?v=0.01"></script>
+  </body>
+</html>

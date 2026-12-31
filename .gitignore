@@ -1,0 +1,3 @@
+tools/onizleme/*.raw
+tools/onizleme/*.json
+node_modules/
