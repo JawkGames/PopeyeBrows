@@ -5,10 +5,10 @@ import { SURUM, ENEMY, BOSS } from './config.js';
 import { makeHero } from './hero/hero.js';
 import { enemyTemplate, ENEMY_KEYS } from './enemies3d.js';
 import { bossTemplate, BOSS_VIEWS } from './bosses3d.js';
-import { cloneRig } from './kit.js';
+import { cloneRig, MAT, FOAM_MAT, setUltraDetail, updateMaterialTime } from './kit.js';
 import { animate } from './anim3d.js';
 import { itemMesh, projMesh, lavaMesh, flameMesh, foamGeo } from './props3d.js';
-import { MAT } from './kit.js';
+import { getWorldEnv, vfxTextures } from './textures.js';
 
 // Kartlardaki ad ve kısa açıklama (rol: Snow Bros'taki karşılığı)
 const AD = {
@@ -51,22 +51,37 @@ const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1));
 renderer.outputColorSpace = T.SRGBColorSpace;
 renderer.toneMapping = T.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.08;
 renderer.setScissorTest(true);
 renderer.setClearColor(0x000000, 0);
+setUltraDetail(1.0);
+const studioEnv = getWorldEnv(renderer, 'studio');
+const shadowTex = vfxTextures().contactShadow;
 const cards = [];
 
 function sceneFor(obj, { spin = 0.6, h, y = 0 } = {}) {
   const scene = new T.Scene();
-  scene.add(new T.HemisphereLight(0xffffff, 0x4a5a6a, 1.3));
-  const sun = new T.DirectionalLight(0xffffff, 2.2);
-  sun.position.set(-3, 5, 6);
+  if (studioEnv) { scene.environment = studioEnv; scene.environmentIntensity = 1.1; }
+  scene.add(new T.HemisphereLight(0xdff2ff, 0x2c4054, 1.15));
+  const sun = new T.DirectionalLight(0xfff4e0, 2.35);
+  sun.position.set(-4, 6, 7);
   scene.add(sun);
+  const rim = new T.DirectionalLight(0x78ccff, 1.25);
+  rim.position.set(5, 4, -6);
+  scene.add(rim);
   const wrap = new T.Group();
   wrap.add(obj);
   scene.add(wrap);
   const box = new T.Box3().setFromObject(obj), size = box.getSize(new T.Vector3()), c = box.getCenter(new T.Vector3());
   obj.position.sub(new T.Vector3(c.x, box.min.y, c.z));
   const H = Math.max(size.y, size.x * 0.75, size.z * 0.75, h || 0);
+  // Yumuşak zemin temas gölgesi
+  const sh = new T.Mesh(
+    new T.PlaneGeometry(Math.max(size.x, size.z) * 1.45, Math.max(size.x, size.z) * 1.45).rotateX(-Math.PI / 2),
+    new T.MeshBasicMaterial({ map: shadowTex, transparent: true, opacity: 0.7, depthWrite: false }),
+  );
+  sh.position.y = 0.01;
+  scene.add(sh);
   const cam = new T.PerspectiveCamera(30, 1, 0.05, 200);
   const d = H * 2.3;
   cam.position.set(0, size.y * 0.55 + H * 0.25, d);
@@ -95,7 +110,7 @@ function card(grid, name, desc, obj, opts = {}) {
 }
 
 async function build() {
-  document.getElementById('sv').textContent = `${SURUM} · ${ENEMY_KEYS.length} düşman, ${BOSS.length} boss (${BOSS_VIEWS.length} görünüş). Modeller oyundaki hareketleriyle oynar.`;
+  document.getElementById('sv').textContent = `${SURUM} · ${ENEMY_KEYS.length} düşman, ${BOSS.length} boss (${BOSS_VIEWS.length} görünüş). Modeller oyundaki hareketleriyle ve Ultra PBR malzemeleriyle oynar.`;
   const hero = await makeHero();
   hero.traverse((m) => { if (m.isMesh) m.castShadow = false; });
   const gHero = section('Ana karakter');
@@ -124,7 +139,7 @@ async function build() {
   }
   const gi = section('Eşyalar');
   for (const k of Object.keys(ITEM_AD)) card(gi, ITEM_AD[k], '', itemMesh(k, 'P'), { h: 0.9, spin: 0 });
-  const foam = new T.Mesh(foamGeo(), MAT);
+  const foam = new T.Mesh(foamGeo(), FOAM_MAT);
   foam.scale.setScalar(0.82);
   card(gi, 'Köpük topu', 'Düşman tam köpüklenince bu topa döner, itilir ve tekmelenir.', foam, { spin: 0 });
   const gp = section('Düşman mermileri ve tehlikeler');
@@ -135,10 +150,12 @@ async function build() {
   document.getElementById('wait').remove();
 }
 
-let last = performance.now();
+let last = performance.now(), elapsed = 0;
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
+  elapsed += dt;
+  updateMaterialTime(elapsed);
   const W = innerWidth, H = innerHeight;
   if (canvas.width !== Math.floor(W * renderer.getPixelRatio()) || canvas.height !== Math.floor(H * renderer.getPixelRatio())) renderer.setSize(W, H, false);
   renderer.setScissor(0, 0, W, H);

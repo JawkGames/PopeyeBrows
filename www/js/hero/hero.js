@@ -127,9 +127,23 @@ export function rigHero(face){
   face.traverse(m=>{
     if(!m.isMesh)return;
     m.material.side=T.FrontSide;
-    m.material.normalScale.setScalar(.8);
+    if(m.material.normalScale)m.material.normalScale.setScalar(1.05);
     m.material.color.setHex(0xffebdf);
-    m.material.roughness=.61;
+    m.material.roughness=.52;
+    m.material.envMapIntensity=1.15;
+    m.castShadow=true;
+    m.receiveShadow=true;
+    if(!m.material.userData._pbHead){
+      m.material.userData._pbHead=true;
+      m.material.onBeforeCompile=shader=>{
+        shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+          vec3 hV=normalize(vViewPosition+vec3(1e-5));
+          float hF=pow(max(0.0001,1.0-clamp(dot(normalize(normal+vec3(1e-5)),hV),0.0,1.0)),2.8);
+          outgoingLight+=hF*vec3(0.24,0.09,0.035)+diffuseColor.rgb*vec3(0.08,0.035,0.02);
+          #include <opaque_fragment>`);
+      };
+      m.material.customProgramCacheKey=()=>'pb-hero-head-v3';
+    }
   });
   face.scale.setScalar(.615);
   face.position.set(.022,-.185,.015);
@@ -192,7 +206,7 @@ export function rigHero(face){
   const legs=[],arms=[],forearms=[],grips=[],batches=[],material=studioMaterial();
   const batch=(parent,name)=>{
     const mesh=new T.Mesh(new T.BufferGeometry(),material);
-    mesh.name=name;parent.add(mesh);batches.push(mesh);
+    mesh.name=name;mesh.castShadow=true;mesh.receiveShadow=true;parent.add(mesh);batches.push(mesh);
     return mesh;
   };
   // Pose the trouser and boot as one continuous sculpt with GPU knee/ankle

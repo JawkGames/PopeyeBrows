@@ -1,67 +1,149 @@
-// Three.js görünümü: sahne, kamera, ışık, varlıkların 3D karşılıkları, efektler
+// Three.js Ultra HDR görünümü: 3 noktalı ışık + dünya HDR çevre yansımaları (IBL),
+// dinamik savaş ışıkları, temas gölgeleri, HalfFloat MSAA + Dual-Kawase Bloom + RCAS keskinleştirme.
 import * as T from '../lib/three.module.js';
 import { C, GRAPHICS, WORLDS } from './config.js';
 import { makeHero } from './hero/hero.js';
 import { enemyTemplate, ENEMY_KEYS } from './enemies3d.js';
 import { bossTemplate, BOSS_VIEWS } from './bosses3d.js';
 import { animate, FACE } from './anim3d.js';
-import { cloneRig } from './kit.js';
+import { cloneRig, MAT, FOAM_MAT, setUltraDetail, updateMaterialTime } from './kit.js';
 import { buildWorld, buildPlatforms } from './worlds3d.js';
-import { foamGeo, foamCapGeo, shotMesh, itemMesh, projMesh, lavaMesh, flameMesh, ceilingMesh } from './props3d.js';
-import { MAT } from './kit.js';
+import { foamGeo, foamCapGeo, shotMesh, itemMesh, projMesh, lavaMesh, flameMesh, ceilingMesh, spinachAuraMesh } from './props3d.js';
 import { FX } from './fx.js';
+import { PostFX } from './postfx.js';
+import { getWorldEnv, vfxTextures } from './textures.js';
 
 const lerp = (a, b, t) => a + (b - a) * t;
 const damp = (a, b, k, dt) => lerp(a, b, 1 - Math.exp(-k * dt));
-const TAU = Math.PI * 2;
+const MAX_SHADOWS = 64;
 
 export class View {
-  constructor(canvas, gr = 2) {
+  constructor(canvas, gr = 3) {
     this.canvas = canvas;
-    this.gr = gr;
-    const G = GRAPHICS[gr];
+    this.gr = Math.max(0, Math.min(GRAPHICS.length - 1, gr));
+    const G = GRAPHICS[this.gr];
     this.renderer = new T.WebGLRenderer({ canvas, antialias: G.aa, powerPreference: 'high-performance' });
     this.renderer.outputColorSpace = T.SRGBColorSpace;
     this.renderer.toneMapping = T.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.toneMappingExposure = 1.06;
     this.renderer.shadowMap.enabled = G.shadow > 0;
-    this.renderer.shadowMap.type = T.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = T.PCFShadowMap;
+
     this.scene = new T.Scene();
     this.camera = new T.PerspectiveCamera(30, 1, 0.5, 500);
+
+    // 3 noktalı sinematik ışık düzeneği (Hemisphere + Ambient + Key Sun + Atmospheric Rim)
     this.hemi = new T.HemisphereLight(0xffffff, 0x664433, 1);
     this.scene.add(this.hemi);
     this.amb = new T.AmbientLight(0xffffff, 0.2);
     this.scene.add(this.amb);
-    this.sun = new T.DirectionalLight(0xffffff, 2);
+    this.sun = new T.DirectionalLight(0xffffff, 2.4);
     this.sun.castShadow = G.shadow > 0;
-    if (G.shadow) {
-      this.sun.shadow.mapSize.set(G.shadow, G.shadow);
-      const sc = this.sun.shadow.camera;
-      sc.left = -12; sc.right = 12; sc.top = 11; sc.bottom = -11; sc.near = 1; sc.far = 60;
-      this.sun.shadow.bias = -0.0008;
-      this.sun.shadow.normalBias = 0.03;
-    }
+    const sc = this.sun.shadow.camera;
+    sc.left = -12; sc.right = 12; sc.top = 11; sc.bottom = -11; sc.near = 1; sc.far = 62;
+    this.sun.shadow.bias = -0.00045;
+    this.sun.shadow.normalBias = 0.025;
+    this.sun.shadow.radius = 2.4;
     this.sun.target.position.set(8, 7, 0);
     this.scene.add(this.sun, this.sun.target);
+
+    // Arka kenar ışığı (karakter ve canavar siluetlerini arka plandan jilet gibi ayırır)
+    this.rim = new T.DirectionalLight(0x88ccff, 1.0);
+    this.rim.position.set(16, 12, -14);
+    this.rim.target.position.set(8, 6, 0);
+    this.scene.add(this.rim, this.rim.target);
+
+    // Havuzlu 3 dinamik savaş nokta ışığı (sıfır yeni nesne / sıfır shader yeniden derleme!)
+    this.dlights = [];
+    for (let i = 0; i < 3; i++) {
+      const pl = new T.PointLight(0xffffff, 0, 11, 2);
+      pl.position.set(8, 7, 2);
+      this.scene.add(pl);
+      this.dlights.push({ light: pl, life: 0, maxLife: 0.4, peak: 0 });
+    }
+    this.maxDLights = G.dlights ?? 3;
+
+    // Zemin temas gölgeleri havuzu (tek InstancedMesh ile 64 varlık yere oturur)
+    const shGeo = new T.PlaneGeometry(1, 1);
+    shGeo.rotateX(-Math.PI / 2);
+    const shMat = new T.MeshBasicMaterial({
+      map: vfxTextures().contactShadow,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+    });
+    this.shadowPool = new T.InstancedMesh(shGeo, shMat, MAX_SHADOWS);
+    this.shadowPool.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    this.shadowPool.count = 0;
+    this.shadowPool.frustumCulled = false;
+    this.shadowPool.renderOrder = 1;
+    this.scene.add(this.shadowPool);
+    this._sm = new T.Matrix4();
+    this._sv = new T.Vector3();
+    this._sq = new T.Quaternion();
+    this._ss = new T.Vector3();
+
     this.fx = new FX(this.scene, G.fx);
+    this.post = new PostFX(this.renderer);
     this.worlds = new Map();
     this.objs = new Map();
     this.shake = 0;
     this.flash = 0;
     this.time = 0;
-    this.camFit = { dist: 40 };
+    this.camFit = { dist: 40, yOff: 0 };
     this.tmpV = new T.Vector3();
-    this.setGraphics(gr);
+    this.setGraphics(this.gr);
   }
 
   setGraphics(gr) {
-    this.gr = gr;
-    const G = GRAPHICS[gr];
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, G.dpr));
+    this.gr = Math.max(0, Math.min(GRAPHICS.length - 1, gr));
+    const G = GRAPHICS[this.gr];
+    const dpr = Math.min(window.devicePixelRatio || 1, G.dpr);
+    this.renderer.setPixelRatio(dpr);
     this.renderer.shadowMap.enabled = G.shadow > 0;
     this.sun.castShadow = G.shadow > 0;
+    if (G.shadow > 0 && (this.sun.shadow.mapSize.x !== G.shadow || !this.sun.shadow.map)) {
+      this.sun.shadow.mapSize.set(G.shadow, G.shadow);
+      if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; }
+      this.sun.shadow.needsUpdate = true;
+    }
+    setUltraDetail(G.ultra ?? 1);
     this.fx.q = G.fx;
+    this.maxDLights = G.dlights ?? 0;
+    if (this.shadowPool) this.shadowPool.visible = !!G.contact;
+    if (this.dlights) for (const d of this.dlights) d.light.intensity = 0;
+    if (this.world) {
+      this.scene.environment = G.env ? getWorldEnv(this.renderer, this.world.id) : null;
+      this.scene.environmentIntensity = G.env ? (0.75 + 0.35 * (G.ultra ?? 1)) : 0;
+    }
+    this.post?.configure(G);
+    if (this.world) this.post?.setWorldGrade(this.world.id);
     this.resize();
+  }
+
+  // Dinamik savaş nokta ışığı yak (patlama, top darbesi, ıspanak, ateş)
+  flashLight(x, y, z, color, peak = 28, life = 0.38) {
+    if (!this.dlights || this.maxDLights <= 0) return;
+    let pick = this.dlights[0];
+    for (let i = 0; i < this.maxDLights; i++) {
+      const slot = this.dlights[i];
+      if (slot.life <= 0) { pick = slot; break; }
+      if (slot.life < pick.life) pick = slot;
+    }
+    pick.light.color.setHex(color);
+    pick.light.position.set(x, y, z);
+    pick.light.intensity = peak;
+    pick.peak = peak;
+    pick.life = life;
+    pick.maxLife = life;
+  }
+
+  // Ekran uzayı optik şok dalgası tetikle (patlama, sarsıntı, top parçalanması)
+  shockAt(x, y, strength = 1.0, dur = 0.46) {
+    if (!this.post?.enabled) return;
+    const v = this.tmpV.set(x, y, 0.2).project(this.camera);
+    if (v.z > 1) return;
+    this.post.triggerShockwave(v.x * 0.5 + 0.5, 0.5 - v.y * 0.5, strength, dur);
   }
 
   // ───────── Yükleme ─────────
@@ -71,22 +153,26 @@ export class View {
     const box = new T.Box3().setFromObject(this.hero);
     this.heroScale = 1.78 / (box.max.y - box.min.y);
     this.hero.scale.setScalar(this.heroScale);
-    this.hero.traverse((o) => { if (o.isMesh) { o.castShadow = true; } });
+    this.hero.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     this.heroWrap = new T.Group();
     this.heroWrap.add(this.hero);
     this.scene.add(this.heroWrap);
-    this.spinAura = new T.Mesh(new T.SphereGeometry(1, 20, 14), new T.MeshBasicMaterial({ color: 0x6aff5a, transparent: true, opacity: 0.2, blending: T.AdditiveBlending, depthWrite: false }));
+    this.spinAura = spinachAuraMesh();
     this.spinAura.visible = false;
     this.heroWrap.add(this.spinAura);
     progress(0.35);
-    // Şablonları önceden kur (ilk görünüşte takılma olmasın)
     const keys = ENEMY_KEYS;
     for (let i = 0; i < keys.length; i++) {
       enemyTemplate(keys[i]);
       progress(0.35 + 0.3 * (i / keys.length));
       await idle();
     }
-    for (let i = 0; i < BOSS_VIEWS.length; i++) { const [b, v, t] = BOSS_VIEWS[i]; bossTemplate(b, v, t); progress(0.65 + 0.1 * (i / BOSS_VIEWS.length)); await idle(); }
+    for (let i = 0; i < BOSS_VIEWS.length; i++) {
+      const [b, v, t] = BOSS_VIEWS[i];
+      bossTemplate(b, v, t);
+      progress(0.65 + 0.1 * (i / BOSS_VIEWS.length));
+      await idle();
+    }
     foamGeo(); foamCapGeo();
     progress(0.8);
     await this.useWorld('liman');
@@ -108,16 +194,25 @@ export class View {
     this.hemi.color.set(w.hemi[0]); this.hemi.groundColor.set(w.hemi[1]); this.hemi.intensity = w.hemi[2];
     this.sun.color.set(w.sun[0]); this.sun.intensity = w.sun[1];
     this.sun.position.set(8 + w.sun[2][0], 7 + w.sun[2][1], w.sun[2][2]);
+    if (this.rim && w.rim) {
+      this.rim.color.set(w.rim[0]); this.rim.intensity = w.rim[1];
+      this.rim.position.set(8 + w.rim[2][0], 7 + w.rim[2][1], w.rim[2][2]);
+    }
     this.amb.intensity = w.amb;
     this.baseHemi = w.hemi[2];
+    const G = GRAPHICS[this.gr] || GRAPHICS[2];
+    this.scene.environment = G.env ? getWorldEnv(this.renderer, id) : null;
+    this.scene.environmentIntensity = G.env ? (0.75 + 0.35 * (G.ultra ?? 1)) : 0;
+    this.post?.setWorldGrade(id);
   }
 
   // ───────── Bölüm ─────────
   async setLevel(lv) {
     await this.useWorld(lv.theme);
-    if (this.plat) { this.scene.remove(this.plat); this.plat.geometry.dispose(); }
+    if (this.plat) { this.scene.remove(this.plat); dispose(this.plat); }
     this.plat = buildPlatforms(lv.theme, lv.tiles);
     this.scene.add(this.plat);
+    this.lvTiles = lv.tiles;
     for (const [id, o] of this.objs) this.dropObj(id, o);
     this.objs.clear();
     this.fx.clear();
@@ -132,7 +227,10 @@ export class View {
   // ───────── Kamera ─────────
   resize() {
     const w = this.canvas.clientWidth || window.innerWidth, h = this.canvas.clientHeight || window.innerHeight;
+    const G = GRAPHICS[this.gr] || GRAPHICS[2];
+    const dpr = Math.min(window.devicePixelRatio || 1, G.dpr);
     this.renderer.setSize(w, h, false);
+    this.post?.setSize(w, h, dpr);
     this.camera.aspect = w / h;
     const H = 15.4, W = 17.9;
     const portrait = h > w;
@@ -146,7 +244,8 @@ export class View {
 
   placeCamera(dt) {
     const d = this.camFit.dist;
-    const sx = this.shake > 0 ? (Math.random() - 0.5) * this.shake * 0.5 : 0, sy = this.shake > 0 ? (Math.random() - 0.5) * this.shake * 0.5 : 0;
+    const sx = this.shake > 0 ? (Math.random() - 0.5) * this.shake * 0.5 : 0;
+    const sy = this.shake > 0 ? (Math.random() - 0.5) * this.shake * 0.5 : 0;
     const intro = this.introT > 0 ? this.introT * this.introT : 0;
     this.camera.position.set(8 + sx, 7.2 + 1.8 + this.camFit.yOff + sy + intro * 4, d + intro * 6);
     this.camera.lookAt(8 + sx * 0.5, 7.0 + this.camFit.yOff + intro * 2, 0);
@@ -172,24 +271,38 @@ export class View {
     const holder = new T.Group();
     holder.add(rig.root);
     g.add(holder);
-    const cap = new T.Mesh(foamCapGeo(), MAT);
+    const cap = new T.Mesh(foamCapGeo(), FOAM_MAT);
     cap.visible = false;
     cap.castShadow = true;
+    cap.receiveShadow = true;
     g.add(cap);
     const ball = new T.Group();
-    const bm = new T.Mesh(foamGeo(), MAT);
+    const bm = new T.Mesh(foamGeo(), FOAM_MAT);
     bm.castShadow = true;
+    bm.receiveShadow = true;
     ball.add(bm);
     ball.visible = false;
     g.add(ball);
-    rig.root.traverse((m) => { if (m.isMesh) m.castShadow = true; });
+    rig.root.traverse((m) => { if (m.isMesh && m.material === MAT) { m.castShadow = true; m.receiveShadow = true; } });
     return { g, holder, rig, cap, ball, bm, ph: Math.random() * 10, face: 0, kind: 'enemy' };
+  }
+
+  // En yakın zemin/platform yüksekliği (temas gölgesi için)
+  surfaceUnder(x, y) {
+    const tiles = this.lvTiles;
+    const c = Math.max(0, Math.min(C.COLS - 1, Math.floor(x)));
+    if (tiles) {
+      const topR = Math.min(12, Math.floor(y + 0.05));
+      for (let r = topR; r >= 1; r--) if (tiles[r * C.COLS + c]) return r + 1;
+    }
+    return 1;
   }
 
   // ───────── Kare güncellemesi ─────────
   sync(game, dt) {
     this.time += dt;
     const t = this.time;
+    updateMaterialTime(t);
     if (this.world) for (const f of this.world.upd) f(t);
     this.introT = Math.max(0, (this.introT || 0) - dt * 1.4);
     this.shake = Math.max(0, this.shake - dt * 2.2);
@@ -204,14 +317,60 @@ export class View {
       for (const h of game.hazards) this.syncHazard(h, dt);
       for (const b of game.bosses) this.syncBoss(b, dt, game);
       this.syncCeil(game);
+      this.syncShadows(game);
     }
     for (const [id, o] of this.objs) if (!o.seen) { this.dropObj(id, o); this.objs.delete(id); }
-    this.fx.update(dt);
+
+    // Dinamik savaş nokta ışıklarını sönümle
+    if (this.dlights) {
+      for (let i = 0; i < this.dlights.length; i++) {
+        const d = this.dlights[i];
+        if (i >= this.maxDLights) { d.light.intensity = 0; d.life = 0; continue; }
+        if (d.life > 0) {
+          d.life = Math.max(0, d.life - dt);
+          const u = d.life / Math.max(0.01, d.maxLife);
+          d.light.intensity = d.peak * u * u;
+        } else {
+          d.light.intensity = 0;
+        }
+      }
+    }
+
+    this.placeCamera(dt);
+    this.fx.update(dt, this.camera);
+    this.post?.update(dt, t);
     if (this.flash > 0) {
       this.flash -= dt;
-      this.hemi.intensity = this.baseHemi + Math.max(0, this.flash) * 6;
+      this.hemi.intensity = (this.baseHemi || 1) + Math.max(0, this.flash) * 6;
     }
-    this.placeCamera(dt);
+  }
+
+  syncShadows(game) {
+    if (!this.shadowPool || !this.shadowPool.visible) return;
+    let n = 0;
+    const addSh = (x, y, rad, maxH = 3.5) => {
+      if (n >= MAX_SHADOWS) return;
+      const sy = this.surfaceUnder(x, y);
+      const dh = Math.max(0, y - sy);
+      if (dh > maxH) return;
+      const fade = 1 - dh / maxH;
+      const r = rad * (0.65 + 0.35 * fade);
+      this._sm.compose(this._sv.set(x, sy + 0.025, 0.02), this._sq, this._ss.set(r, 1, r * 0.72));
+      this.shadowPool.setMatrixAt(n++, this._sm);
+    };
+    const p = game.p;
+    if (p && p.state !== 'ride') addSh(p.x, p.y, 1.35);
+    for (const e of game.enemies) {
+      if (e.delay > 0 || e.state === 'dead') continue;
+      addSh(e.x, e.y, Math.max(1.05, e.w * 1.35), e.fly ? 5.0 : 3.5);
+    }
+    for (const b of game.bosses) {
+      if (b.state === 'gone' || b.state === 'dead') continue;
+      addSh(b.x, b.y, b.w * 1.15, 7.0);
+    }
+    for (const it of game.items) addSh(it.x, it.y, 0.75, 2.2);
+    this.shadowPool.count = n;
+    this.shadowPool.instanceMatrix.needsUpdate = true;
   }
 
   syncHero(game, dt) {
@@ -227,7 +386,6 @@ export class View {
     const push = p.push > 0;
     if (p.state === 'dead') {
       ud.pose(this.time, dt, false, 0, false, false, false);
-      H.rotation.z += dt * 0;
       this.deathSpin = (this.deathSpin || 0) + dt * 9;
       H.rotation.set(0, this.heroFace + this.deathSpin, Math.min(1.4, this.deathSpin * 0.2));
       rig.neck.rotation.x = 0.4;
@@ -247,17 +405,21 @@ export class View {
     for (const f of rig.forearms) { const s = damp(f.scale.x, big, 8, dt); f.scale.setScalar(s); }
     this.spinAura.visible = p.spinach > 0;
     if (p.spinach > 0) {
-      const k = 0.5 + 0.5 * Math.sin(this.time * 10);
-      this.spinAura.scale.set(1.1, 1.3, 1.1);
-      this.spinAura.position.y = 0.95;
-      this.spinAura.material.opacity = 0.12 + k * 0.1 * Math.min(1, p.spinach);
-      if (Math.random() < dt * 30) this.fx.add('glow', p.x + (Math.random() - 0.5), p.y + Math.random() * 1.8, 0.3, 0, 1.5, 0, { size: 0.07, life: 0.6, color: 0x8aff6a });
+      const k = 0.72 + 0.28 * Math.sin(this.time * 10);
+      this.spinAura.scale.set(1.05, 1.25, 1.05);
+      this.spinAura.position.y = 0.96;
+      this.spinAura.userData?.setPower?.(k * Math.min(1, p.spinach));
+      if (this.dlights && this.maxDLights > 0) {
+        const d = this.dlights[0];
+        if (d.life <= 0.05) { d.light.color.setHex(0x6aff68); d.light.position.set(p.x, p.y + 1.0, 1.2); d.light.intensity = 16 * k; }
+      }
+      if (Math.random() < dt * 34 * this.fx.q) this.fx.add('glow', p.x + (Math.random() - 0.5) * 1.1, p.y + Math.random() * 1.8, 0.3, (Math.random() - 0.5) * 0.8, 1.8, 0, { size: 0.08, life: 0.55, color: Math.random() < 0.3 ? 0xe8ff9a : 0x64ff5a });
     }
   }
 
   syncEnemy(e, dt, game) {
     const o = this.obj(e.id, () => this.makeEnemy(e));
-    const info = o.rig.info, b = o.rig.bones;
+    const info = o.rig.info;
     o.ph += dt;
     const t = o.ph;
     const inBall = e.state === 'ball' || e.state === 'roll' || e.state === 'shattering';
@@ -273,12 +435,14 @@ export class View {
       let sx = 0;
       if (e.state === 'ball' && e.ballT < C.BALL_SHAKE) sx = Math.sin(t * 60) * 0.06 * (1 - e.ballT / C.BALL_SHAKE + 0.3);
       o.ball.position.x = sx;
-      // düşman topun içinde küçülmüş, başı dışarıda
       o.holder.position.set(sx, R * 0.25, 0);
       o.holder.scale.setScalar(0.55);
       o.holder.rotation.set(0, 0, -e.spin * (e.state === 'roll' ? 1 : 0));
       o.rig.root.rotation.y = 0;
       if (e.state === 'roll' && e.rider) o.ball.scale.setScalar(R * 1.08);
+      if (e.state === 'roll' && Math.random() < dt * 28 * this.fx.q) {
+        this.fx.add('soft', e.x - Math.sign(e.vx) * 0.5, e.y + 0.2, 0.25, -e.vx * 0.12, 0.7, 0, { size: 0.14, grow: 0.18, life: 0.35, color: 0xe8f8ff });
+      }
       return;
     }
     o.ball.visible = false;
@@ -305,7 +469,6 @@ export class View {
     if (e.kind === 'hurry') o.holder.scale.setScalar(Math.max(0.02, e.fade ?? 1));
     if (e.kind === 'bonus' && o.rig.bones.bubble) o.rig.bones.bubble.visible = e.letter >= 0;
     const fb = FACE[info.anim] ?? 0.9;
-    // Köpük değmiş düşman donar: poz olduğu gibi kalır, yalnız hafif titrer
     if (e.foam > 0) {
       o.rig.root.rotation.set(0, o.face, 0);
       o.rig.root.position.x = Math.sin(t * 50) * 0.012;
@@ -316,22 +479,26 @@ export class View {
     o.face = damp(o.face, e.dir * fb, 10, dt);
     animate(o, t, speed, e, dt);
     o.rig.root.rotation.set(o.tiltX || 0, o.face + (o.spinY || 0), 0);
-    if (e.angry && Math.random() < dt * 8) this.fx.add('glow', e.x + (Math.random() - 0.5) * 0.5, e.y + e.h, 0.2, 0, 1.2, 0, { size: 0.07, life: 0.4, color: 0xff4a3a });
-    if (e.kind === 'fireball' && Math.random() < dt * 30) this.fx.add('glow', e.x + (Math.random() - 0.5) * 0.3, e.y + 0.3, 0.2, 0, 1.4, 0, { size: 0.1, life: 0.35, color: Math.random() < 0.5 ? 0xff7a1a : 0xffd04a });
-    if (e.kind === 'bomber' && Math.random() < dt * 25) this.fx.add('glow', e.x + 0.05, e.y + 0.86, 0.1, 0, 1, 0, { size: 0.04, life: 0.25, color: 0xffb02a });
-    if (e.kind === 'climber' && Math.random() < dt * 6) this.fx.add('glow', e.x + (Math.random() - 0.5) * 0.6, e.y + 0.4, 0.2, 0, 0.8, 0, { size: 0.05, life: 0.5, color: 0xff7a1a });
-    if (e.kind === 'whirl' && e.act === 'whirl' && Math.random() < dt * 40) this.fx.add('soft', e.x + (Math.random() - 0.5), e.y + Math.random() * 1.2, 0.3, (Math.random() - 0.5) * 3, 1.5, 0, { size: 0.12, grow: 0.3, life: 0.4, color: 0xbfeaff });
+    if (e.angry && Math.random() < dt * 10 * this.fx.q) this.fx.add('glow', e.x + (Math.random() - 0.5) * 0.5, e.y + e.h, 0.2, 0, 1.3, 0, { size: 0.08, life: 0.4, color: 0xff4a3a });
+    if (e.kind === 'fireball' && Math.random() < dt * 32 * this.fx.q) this.fx.add('glow', e.x + (Math.random() - 0.5) * 0.3, e.y + 0.3, 0.2, 0, 1.5, 0, { size: 0.11, life: 0.35, color: Math.random() < 0.5 ? 0xff7a1a : 0xffd64a });
+    if (e.kind === 'bomber' && Math.random() < dt * 28 * this.fx.q) this.fx.add('glow', e.x + 0.05, e.y + 0.86, 0.1, (Math.random() - 0.5) * 0.8, 1.2, 0, { size: 0.05, life: 0.25, color: 0xffc03a });
+    if (e.kind === 'climber' && Math.random() < dt * 8 * this.fx.q) this.fx.add('glow', e.x + (Math.random() - 0.5) * 0.6, e.y + 0.4, 0.2, 0, 0.9, 0, { size: 0.06, life: 0.5, color: 0xff7a1a });
+    if (e.kind === 'whirl' && e.act === 'whirl' && Math.random() < dt * 42 * this.fx.q) this.fx.add('soft', e.x + (Math.random() - 0.5), e.y + Math.random() * 1.2, 0.3, (Math.random() - 0.5) * 3, 1.5, 0, { size: 0.14, grow: 0.3, life: 0.4, color: 0xbfeaff });
   }
 
   syncBoss(bs, dt, game) {
     const o = this.obj('boss' + bs.id, () => { const g = new T.Group(), holder = new T.Group(); g.add(holder); return { g, holder, rig: null, tier: -1, ph: 0, face: -0.7, kind: 'boss' }; });
     if (o.tier !== bs.tier) {
-      // Hortum İkizleri canı azaldıkça renk değiştirir: model değişir
       if (o.rig) o.holder.remove(o.rig.root);
       o.rig = cloneRig(bossTemplate(bs.i, bs.v, bs.tier));
-      o.rig.root.traverse((m) => { if (m.isMesh) m.castShadow = true; });
+      o.rig.root.traverse((m) => { if (m.isMesh && m.material === MAT) { m.castShadow = true; m.receiveShadow = true; } });
       o.holder.add(o.rig.root);
-      if (o.tier >= 0) this.fx.burst('glow', bs.x, bs.y + bs.h * 0.6, 0.8, 30, { speed: 6, size: 0.14, life: 0.6, color: [0xff4a3a, 0xffd24a] });
+      if (o.tier >= 0) {
+        this.fx.burst('glow', bs.x, bs.y + bs.h * 0.6, 0.8, 34, { speed: 6.5, size: 0.16, life: 0.65, color: [0xff4a3a, 0xffd24a, 0xffffff] });
+        this.fx.ring(bs.x, bs.y + bs.h * 0.5, 0.8, { from: 0.5, to: 3.4, life: 0.42, color: 0xff8a3a });
+        this.shockAt(bs.x, bs.y + bs.h * 0.5, 0.85, 0.45);
+        this.flashLight(bs.x, bs.y + bs.h * 0.6, 1.6, 0xff842a, 45, 0.45);
+      }
       o.tier = bs.tier;
     }
     o.ph += dt;
@@ -347,17 +514,19 @@ export class View {
     if (bs.state === 'dead') {
       o.holder.rotation.z = Math.sin(o.ph * 30) * 0.08;
       o.holder.scale.multiplyScalar(Math.max(0.01, bs.t / 2.6));
-      if (Math.random() < dt * 20) this.fx.burst('glow', bs.x + (Math.random() - 0.5) * bs.w, bs.y + Math.random() * bs.h, 0.5, 6, { speed: 5, size: 0.15, life: 0.5, color: [0xffd24a, 0xff6a3a, 0xffffff] });
+      if (Math.random() < dt * 22 * this.fx.q) {
+        this.fx.burst('glow', bs.x + (Math.random() - 0.5) * bs.w, bs.y + Math.random() * bs.h, 0.5, 7, { speed: 5.5, size: 0.16, life: 0.55, color: [0xffd24a, 0xff6a3a, 0xffffff] });
+        this.flashLight(bs.x, bs.y + bs.h * 0.5, 1.5, 0xffaa3a, 35, 0.25);
+      }
       return;
     }
     o.holder.rotation.z = 0;
     const speed = Math.min(2, Math.abs(bs.vx) / 2);
     animate(o, o.ph, speed, { ...bs, boss: true, ground: bs.ground !== false || bs.fly }, dt);
     o.rig.root.rotation.set(0, o.face, 0);
-    if (bs.act === 'blow' && Math.random() < dt * 30) this.fx.add('soft', bs.x + bs.dir * 1.3, bs.y + bs.h * 0.42, 0.4, bs.dir * 3, 0.3, 0, { size: 0.12, grow: 0.3, life: 0.4, color: 0xd8f6ff });
+    if (bs.act === 'blow' && Math.random() < dt * 30 * this.fx.q) this.fx.add('soft', bs.x + bs.dir * 1.3, bs.y + bs.h * 0.42, 0.4, bs.dir * 3, 0.3, 0, { size: 0.14, grow: 0.3, life: 0.4, color: 0xd8f6ff });
   }
 
-  // Taş Devler: inen dikenli tavan
   syncCeil(game) {
     const c = game.ceil;
     if (!c) { if (this.ceilObj) this.ceilObj.visible = false; return; }
@@ -371,7 +540,7 @@ export class View {
     o.g.position.set(s.x, s.y, 0.1);
     o.g.scale.setScalar(s.big ? 1.9 : 1 + (s.pow - 1) * 0.3);
     o.g.rotation.z += dt * 8;
-    if (Math.random() < dt * 25) this.fx.add('soft', s.x, s.y, 0.1, -s.vx * 0.05, 0.4, 0, { size: 0.08, life: 0.35, color: 0xffffff });
+    if (Math.random() < dt * 26 * this.fx.q) this.fx.add('soft', s.x, s.y, 0.1, -s.vx * 0.05, 0.45, 0, { size: 0.09, life: 0.35, color: 0xeafaff });
   }
 
   syncItem(it, dt) {
@@ -393,9 +562,9 @@ export class View {
     else if (s.kind === 'egg' || s.kind === 'pbomb') o.g.rotation.z = Math.atan2(s.vy, s.vx) * 0.3;
     else if (s.kind === 'bubble') { const k = 1 + Math.sin(this.time * 5 + s.id) * 0.05; o.g.scale.set(k, 2 - k, k); }
     const sp = o.g.getObjectByName('spark');
-    if (sp) { sp.scale.setScalar(0.05 + Math.random() * 0.05); if (Math.random() < dt * 30) this.fx.add('glow', s.x, s.y + 0.4, 0.15, 0, 1.2, 0, { size: 0.04, life: 0.25, color: 0xffb02a }); }
-    const tr = { fire: [0xff7a1a, 0xffd04a], orb: [0xffe680], pearl: [0xffffff, 0xffd0f0] }[s.kind];
-    if (tr && Math.random() < dt * 35) this.fx.add('glow', s.x, s.y, 0.1, -s.vx * 0.05, 0.3, 0, { size: 0.12, life: 0.35, color: tr[Math.floor(Math.random() * tr.length)] });
+    if (sp) { sp.scale.setScalar(0.055 + Math.random() * 0.055); if (Math.random() < dt * 32 * this.fx.q) this.fx.add('glow', s.x, s.y + 0.4, 0.15, 0, 1.3, 0, { size: 0.05, life: 0.25, color: 0xffc03a }); }
+    const tr = { fire: [0xff7a1a, 0xffd04a], orb: [0xfff090], pearl: [0xffffff, 0xffd0f0] }[s.kind];
+    if (tr && Math.random() < dt * 36 * this.fx.q) this.fx.add('glow', s.x, s.y, 0.1, -s.vx * 0.05, 0.3, 0, { size: 0.13, life: 0.35, color: tr[Math.floor(Math.random() * tr.length)] });
   }
 
   syncHazard(h, dt) {
@@ -405,15 +574,14 @@ export class View {
       o.g.position.set(h.x, h.y + 0.02, 0);
       const grow = h.warn > 0 ? 1 - h.warn / 0.4 : Math.min(1, h.on * 1.5);
       o.g.scale.set(Math.max(0.01, h.w * grow), 1, 1);
-      if (h.warn <= 0 && Math.random() < dt * 10) this.fx.add('glow', h.x + (Math.random() - 0.5) * h.w, h.y + 0.1, 0.2, 0, 1.2, 0, { size: 0.06, life: 0.5, color: Math.random() < 0.5 ? 0xff7a1a : 0xffd04a });
+      if (h.warn <= 0 && Math.random() < dt * 12 * this.fx.q) this.fx.add('glow', h.x + (Math.random() - 0.5) * h.w, h.y + 0.1, 0.2, 0, 1.3, 0, { size: 0.07, life: 0.5, color: Math.random() < 0.5 ? 0xff7a1a : 0xffd64a });
     } else if (h.kind === 'flame') {
       const o = this.obj(key, () => ({ g: flameMesh(), kind: 'hz' }));
       o.g.position.set(h.x, h.y, 0);
       const on = h.on > 0, warn = h.warn > 0;
       o.g.scale.set(1, on ? 1 + Math.sin(this.time * 30) * 0.08 : warn ? 0.25 + Math.random() * 0.1 : 0.06, 1);
-      if (on && Math.random() < dt * 30) this.fx.add('glow', h.x + (Math.random() - 0.5) * 0.5, h.y + Math.random() * 1.2, 0.3, 0, 2, 0, { size: 0.1, life: 0.4, color: Math.random() < 0.5 ? 0x7affd0 : 0x3a9aff });
+      if (on && Math.random() < dt * 32 * this.fx.q) this.fx.add('glow', h.x + (Math.random() - 0.5) * 0.5, h.y + Math.random() * 1.2, 0.3, 0, 2.1, 0, { size: 0.11, life: 0.4, color: Math.random() < 0.5 ? 0x7affd0 : 0x3a9aff });
     } else {
-      // patlama alanı: görsel efektle gösterildi
       this.obj(key, () => ({ g: new T.Group(), kind: 'hz' }));
     }
   }
@@ -423,63 +591,150 @@ export class View {
     const w = this.world;
     if (!w) return;
     const q = this.fx.q;
-    if (w.snow && Math.random() < dt * 40 * q) this.fx.add('soft', -6 + Math.random() * 28, 15, -2 + Math.random() * 4, (Math.random() - 0.3) * 0.6, -1.2 - Math.random(), 0, { size: 0.05 + Math.random() * 0.05, life: 12, fade: false, color: 0xffffff });
-    if (w.bubbles && Math.random() < dt * 14 * q) this.fx.add('soft', -6 + Math.random() * 28, -0.5, -3 + Math.random() * 3, 0, 1.2 + Math.random(), 0, { size: 0.05 + Math.random() * 0.08, life: 12, fade: false, color: 0xd8f6ff });
-    if (w.rain && Math.random() < dt * 60 * q) this.fx.add('soft', -6 + Math.random() * 28, 15, -4 + Math.random() * 6, -2, -16, 0, { size: 0.03, life: 1.2, fade: false, color: 0x9fb8d8 });
-    if (w.lightning && Math.random() < dt * 0.08) { this.flash = 0.18; this.lightningSound = true; }
-  }
-
-  // ───────── Olay efektleri ─────────
-  event(ev, game) {
-    const fx = this.fx, p = game?.p;
-    switch (ev.t) {
-      case 'shot': fx.burst('soft', ev.s.x, ev.s.y, 0.1, 4, { speed: 1.5, size: 0.08, life: 0.3, color: 0xffffff }); break;
-      case 'pop': fx.burst('soft', ev.x, ev.y, 0.2, ev.big ? 10 : 6, { speed: 2.5, size: 0.12, life: 0.4, color: 0xffffff, g: 4 }); break;
-      case 'foam': fx.burst('soft', ev.e.x, ev.e.y + ev.e.h * 0.5, 0.3, 6, { speed: 2, size: 0.14, life: 0.45, color: 0xffffff, g: 6 }); break;
-      case 'ball': fx.burst('soft', ev.e.x, ev.e.y + 0.8, 0.3, 14, { speed: 3.5, size: 0.2, life: 0.55, color: [0xffffff, 0xd8f1ff], g: 5 }); break;
-      case 'kick': fx.burst('glow', ev.e.x, ev.e.y + 0.8, 0.4, 10, { speed: 5, size: 0.08, life: 0.35, color: [0xffffff, 0x9fe8ff] }); break;
-      case 'bounce': fx.burst('glow', ev.e.x - Math.sign(ev.e.vx) * 0.8, ev.e.y + 0.8, 0.4, 8, { speed: 4, size: 0.07, life: 0.3, color: 0xffe08a }); this.shake = Math.max(this.shake, 0.15); break;
-      case 'kill': fx.burst('glow', ev.e.x, ev.e.y + 0.7, 0.5, 14 + (ev.combo || 0) * 2, { speed: 6, size: 0.1, life: 0.6, color: [0xffd24a, 0xff6a9a, 0x6ad0ff, 0xffffff], g: 6 }); break;
-      case 'shatter': fx.burst('soft', ev.x, ev.y + 0.8, 0.4, 22, { speed: 6, size: 0.22, life: 0.7, color: [0xffffff, 0xd8f1ff], g: 9 }); this.shake = Math.max(this.shake, 0.3); break;
-      case 'free': fx.burst('soft', ev.e.x, ev.e.y + 0.8, 0.4, 16, { speed: 5, size: 0.18, life: 0.5, color: 0xffffff, g: 8 }); break;
-      case 'jump': if (p) fx.burst('soft', p.x, p.y + 0.05, 0.3, 4, { speed: 1.2, size: 0.12, life: 0.35, color: 0xe8e0d0 }); break;
-      case 'land': fx.burst('soft', ev.x, ev.y + 0.05, 0.3, 5, { speed: 1.6, size: 0.12, life: 0.35, color: 0xe8e0d0 }); break;
-      case 'die': fx.burst('glow', ev.x, ev.y + 1, 0.5, 26, { speed: 7, size: 0.12, life: 0.8, color: [0xff4a3a, 0xffd24a, 0xffffff], g: 6 }); this.shake = 0.6; break;
-      case 'explode':
-        fx.burst('glow', ev.x, ev.y, 0.4, 18, { speed: 6, size: 0.16, life: 0.45, color: [0xffb02a, 0xff5a2a, 0xffe08a] });
-        fx.burst('soft', ev.x, ev.y, 0.2, 10, { speed: 2.5, size: 0.35, grow: 0.6, life: 0.8, color: 0x55505a, up: 1 });
-        this.shake = Math.max(this.shake, 0.35); break;
-      case 'splat': fx.burst('solid', ev.x, ev.y, 0.2, 6, { speed: 3, size: 0.07, life: 0.4, g: 10, color: { fire: 0xff7a1a, star: 0xff9a4a, pearl: 0xfff0fa, ice: 0xbfeaff, urchin: 0x4a2a5a }[ev.kind] ?? 0xf1ead2 }); break;
-      case 'quake': this.shake = Math.max(this.shake, 0.55); for (let i = 0; i < 20; i++) fx.add('soft', Math.random() * 16, 1.05, 0.5, (Math.random() - 0.5) * 3, 1 + Math.random() * 2, 0, { size: 0.25, grow: 0.3, life: 0.6, color: 0xc8b8a0 }); break;
-      case 'bosshit': fx.burst('glow', ev.b.x, ev.b.y + ev.b.h * 0.6, 0.8, ev.big ? 26 : 5, { speed: ev.big ? 8 : 3, size: 0.12, life: 0.5, color: [0xffffff, 0xffd24a] }); if (ev.big) this.shake = Math.max(this.shake, 0.4); break;
-      case 'bossdie': this.shake = 1; this.flash = 0.25; break;
-      case 'pickup': fx.burst('glow', ev.it.x, ev.it.y + 0.4, 0.4, 10, { speed: 3, size: 0.07, life: 0.4, color: [0xfff3a0, 0xffffff] }); break;
-      case 'spinach': if (p) fx.burst('glow', p.x, p.y + 1, 0.5, 30, { speed: 6, size: 0.12, life: 0.7, color: [0x6aff5a, 0xffffff] }); break;
-      case 'clear': for (let i = 0; i < 60 * this.fx.q; i++) fx.add('solid', 1 + Math.random() * 14, 14, (Math.random() - 0.5), (Math.random() - 0.5) * 2, -1 - Math.random() * 2, 0, { size: 0.08, life: 3, spin: 8, g: 1, fade: false, color: [0xff4a5a, 0xffd24a, 0x4ad0ff, 0x6aff7a, 0xffffff][i % 5] }); break;
-      case 'ghost': fx.burst('soft', ev.e.x, ev.e.y, 0.3, 20, { speed: 3, size: 0.3, grow: 0.5, life: 0.8, color: 0x6a4a8a }); break;
-      case 'minion': fx.burst('soft', ev.e.x, ev.e.y + 0.5, 0.3, 8, { speed: 2, size: 0.25, grow: 0.3, life: 0.5, color: 0xffffff }); break;
-      case 'pulse': fx.burst('glow', ev.e.x, ev.e.y + 0.6, 0.3, 14, { speed: 4, size: 0.08, life: 0.3, color: [0x9ff3ff, 0xffffff] }); break;
-      case 'level': this.introT = 1; break;
-      case 'thaw': fx.burst('soft', ev.e.x, ev.e.y + ev.e.h * 0.5, 0.3, 6, { speed: 2, size: 0.12, life: 0.4, color: 0xffffff, g: 4 }); break;
-      case 'deflect': fx.burst('glow', ev.x, ev.y, 0.2, 8, { speed: 4, size: 0.06, life: 0.3, color: 0xbfeaff }); break;
-      case 'whirl': fx.burst('soft', ev.e.x, ev.e.y + 0.5, 0.4, 14, { speed: 4, size: 0.2, grow: 0.3, life: 0.5, color: 0xbfeaff }); break;
-      case 'melt': fx.burst('soft', ev.e.x, ev.e.y + 0.8, 0.5, 12, { speed: 2, size: 0.2, grow: 0.4, life: 0.6, color: 0xd8d8d8, up: 1 }); break;
-      case 'fizzle': fx.burst('soft', ev.x, ev.y + 0.3, 0.2, 10, { speed: 2, size: 0.2, grow: 0.4, life: 0.6, color: 0x6a6a6a, up: 1 }); break;
-      case 'hatch': fx.burst('solid', ev.x, ev.y + 0.2, 0.2, 10, { speed: 3, size: 0.07, life: 0.5, g: 10, color: ev.k === 'e' ? 0xfff8ea : 0x3c3f4c }); break;
-      case 'bubblePop': fx.burst('soft', ev.x, ev.y, 0.4, 14, { speed: 3.5, size: 0.12, life: 0.4, color: [0xd8f6ff, 0xffffff] }); break;
-      case 'teleport': fx.burst('glow', ev.e.x, ev.e.y + 0.7, 0.6, 20, { speed: 4, size: 0.12, life: 0.5, color: [0xb8ff5a, 0x4a8a3a] }); break;
-      case 'wisp': fx.burst('soft', ev.e.x, ev.e.y, 0.3, 8, { speed: 2, size: 0.2, grow: 0.3, life: 0.5, color: 0xbfffe0 }); break;
-      case 'bonusGet': fx.burst('glow', ev.e.x, ev.e.y + 0.6, 0.5, 24, { speed: 5, size: 0.1, life: 0.6, color: [0xffd24a, 0xffffff] }); break;
-      case 'perch': case 'takeoff': fx.burst('soft', ev.e.x, ev.e.y + 0.2, 0.3, 5, { speed: 1.5, size: 0.1, life: 0.35, color: 0xe8e0d0 }); break;
+    if (w.snow && Math.random() < dt * 45 * q) this.fx.add('soft', -6 + Math.random() * 28, 15, -2 + Math.random() * 4, (Math.random() - 0.3) * 0.6, -1.2 - Math.random(), 0, { size: 0.06 + Math.random() * 0.06, life: 12, fade: false, color: 0xf4fbff });
+    if (w.bubbles && Math.random() < dt * 18 * q) this.fx.add('glow', -6 + Math.random() * 28, -0.5, -3 + Math.random() * 3, 0, 1.2 + Math.random(), 0, { size: 0.055 + Math.random() * 0.075, life: 12, fade: false, color: 0x9ef6ff });
+    if (w.rain && Math.random() < dt * 65 * q) this.fx.add('soft', -6 + Math.random() * 28, 15, -4 + Math.random() * 6, -2.2, -16, 0, { size: 0.035, life: 1.2, fade: false, color: 0x9fb8d8 });
+    if (w.lightning && Math.random() < dt * 0.08) {
+      this.flash = 0.22;
+      this.lightningSound = true;
+      this.post?.triggerPunch(0.006, 0.5);
     }
   }
 
-  render() { this.renderer.render(this.scene, this.camera); }
+  // ───────── Olay efektleri (3B şok halkaları + dinamik ışık + optik darbe) ─────────
+  event(ev, game) {
+    const fx = this.fx, p = game?.p;
+    switch (ev.t) {
+      case 'shot': fx.burst('soft', ev.s.x, ev.s.y, 0.15, 5, { speed: 1.7, size: 0.1, life: 0.3, color: 0xeafaff }); break;
+      case 'pop': fx.burst('soft', ev.x, ev.y, 0.2, ev.big ? 12 : 7, { speed: 2.6, size: 0.14, life: 0.4, color: 0xffffff, g: 4 }); break;
+      case 'foam': fx.burst('soft', ev.e.x, ev.e.y + ev.e.h * 0.5, 0.3, 7, { speed: 2.2, size: 0.15, life: 0.45, color: 0xf0fcff, g: 6 }); break;
+      case 'ball':
+        fx.burst('soft', ev.e.x, ev.e.y + 0.8, 0.3, 16, { speed: 3.8, size: 0.22, life: 0.55, color: [0xffffff, 0xd4f2ff], g: 5 });
+        fx.ring(ev.e.x, ev.e.y + 0.8, 0.35, { from: 0.3, to: 1.7, life: 0.3, color: 0xaef0ff });
+        break;
+      case 'kick':
+        fx.burst('glow', ev.e.x, ev.e.y + 0.8, 0.45, 14, { speed: 5.5, size: 0.1, life: 0.35, color: [0xffffff, 0x8ef0ff] });
+        fx.ring(ev.e.x, ev.e.y + 0.8, 0.45, { from: 0.25, to: 1.9, life: 0.28, color: 0x9ef4ff });
+        this.flashLight(ev.e.x, ev.e.y + 0.8, 1.2, 0x9ef4ff, 22, 0.22);
+        break;
+      case 'bounce':
+        fx.burst('glow', ev.e.x - Math.sign(ev.e.vx) * 0.8, ev.e.y + 0.8, 0.4, 10, { speed: 4.5, size: 0.08, life: 0.3, color: 0xffe48a });
+        fx.ring(ev.e.x - Math.sign(ev.e.vx) * 0.7, ev.e.y + 0.8, 0.4, { from: 0.2, to: 1.35, life: 0.24, color: 0xffe48a });
+        this.shake = Math.max(this.shake, 0.16);
+        break;
+      case 'kill':
+        fx.burst('glow', ev.e.x, ev.e.y + 0.7, 0.5, 16 + (ev.combo || 0) * 3, { speed: 6.5, size: 0.12, life: 0.65, color: [0xffd64a, 0xff6a9a, 0x6ad4ff, 0xffffff], g: 6 });
+        fx.ring(ev.e.x, ev.e.y + 0.7, 0.5, { from: 0.25, to: 1.9 + (ev.combo || 0) * 0.22, life: 0.32, color: 0xffe06a });
+        this.flashLight(ev.e.x, ev.e.y + 0.7, 1.3, 0xffd25a, 24, 0.28);
+        break;
+      case 'shatter':
+        fx.burst('soft', ev.x, ev.y + 0.8, 0.4, 24, { speed: 6.2, size: 0.24, life: 0.7, color: [0xffffff, 0xd4f2ff], g: 9 });
+        fx.ring(ev.x, ev.y + 0.8, 0.45, { from: 0.3, to: 2.5, life: 0.36, color: 0xc4f6ff });
+        this.shockAt(ev.x, ev.y + 0.8, 0.65, 0.38);
+        this.shake = Math.max(this.shake, 0.32);
+        break;
+      case 'free': fx.burst('soft', ev.e.x, ev.e.y + 0.8, 0.4, 16, { speed: 5, size: 0.2, life: 0.5, color: 0xffffff, g: 8 }); break;
+      case 'jump': if (p) fx.burst('soft', p.x, p.y + 0.05, 0.3, 5, { speed: 1.3, size: 0.14, life: 0.35, color: 0xeee6d6 }); break;
+      case 'land': fx.burst('soft', ev.x, ev.y + 0.05, 0.3, 6, { speed: 1.7, size: 0.14, life: 0.35, color: 0xeee6d6 }); break;
+      case 'die':
+        fx.burst('glow', ev.x, ev.y + 1, 0.5, 30, { speed: 7.5, size: 0.14, life: 0.85, color: [0xff4a3a, 0xffd24a, 0xffffff], g: 6 });
+        fx.ring(ev.x, ev.y + 1, 0.5, { from: 0.3, to: 2.8, life: 0.42, color: 0xff5a3a });
+        this.shockAt(ev.x, ev.y + 1, 0.9, 0.48);
+        this.post?.triggerPunch(0.014, 0.35);
+        this.flashLight(ev.x, ev.y + 1, 1.5, 0xff5a3a, 42, 0.45);
+        this.shake = 0.65;
+        break;
+      case 'explode':
+        fx.burst('glow', ev.x, ev.y, 0.4, 24, { speed: 6.8, size: 0.18, life: 0.48, color: [0xffb42a, 0xff5820, 0xfff09a] });
+        fx.burst('soft', ev.x, ev.y, 0.2, 14, { speed: 2.8, size: 0.38, grow: 0.65, life: 0.85, color: 0x55505a, up: 1.1 });
+        fx.ring(ev.x, ev.y, 0.45, { from: 0.3, to: 2.9, life: 0.38, color: 0xffa838 });
+        this.shockAt(ev.x, ev.y, 1.0, 0.45);
+        this.flashLight(ev.x, ev.y, 1.5, 0xff9a28, 48, 0.42);
+        this.shake = Math.max(this.shake, 0.4);
+        break;
+      case 'splat': fx.burst('solid', ev.x, ev.y, 0.2, 8, { speed: 3.2, size: 0.08, life: 0.45, g: 10, color: { fire: 0xff7a1a, star: 0xff9a4a, pearl: 0xfff0fa, ice: 0xbfeaff, urchin: 0x4a2a5a }[ev.kind] ?? 0xf1ead2 }); break;
+      case 'quake':
+        this.shake = Math.max(this.shake, 0.6);
+        this.shockAt(8, 2, 0.85, 0.5);
+        this.post?.triggerPunch(0.008, 0.15);
+        for (let i = 0; i < 22; i++) fx.add('soft', Math.random() * 16, 1.05, 0.5, (Math.random() - 0.5) * 3, 1.1 + Math.random() * 2.2, 0, { size: 0.28, grow: 0.35, life: 0.65, color: 0xc8b8a0 });
+        break;
+      case 'bosshit':
+        fx.burst('glow', ev.b.x, ev.b.y + ev.b.h * 0.6, 0.8, ev.big ? 32 : 7, { speed: ev.big ? 8.5 : 3.5, size: 0.14, life: 0.55, color: [0xffffff, 0xffd64a, 0xff7838] });
+        if (ev.big) {
+          fx.ring(ev.b.x, ev.b.y + ev.b.h * 0.6, 0.85, { from: 0.4, to: 3.4, life: 0.38, color: 0xffe06a });
+          this.shockAt(ev.b.x, ev.b.y + ev.b.h * 0.6, 0.95, 0.44);
+          this.post?.triggerPunch(0.011, 0.24);
+          this.flashLight(ev.b.x, ev.b.y + ev.b.h * 0.6, 1.8, 0xffd24a, 46, 0.38);
+          this.shake = Math.max(this.shake, 0.45);
+        }
+        break;
+      case 'bossdie':
+        this.shake = 1.1;
+        this.flash = 0.28;
+        this.shockAt(8, 6, 1.35, 0.72);
+        this.post?.triggerPunch(0.018, 0.55);
+        this.flashLight(8, 6, 2.5, 0xffd668, 70, 0.7);
+        break;
+      case 'pickup': fx.burst('glow', ev.it.x, ev.it.y + 0.4, 0.4, 12, { speed: 3.4, size: 0.085, life: 0.45, color: [0xfff4a0, 0xffffff] }); break;
+      case 'spinach':
+        if (p) {
+          fx.burst('glow', p.x, p.y + 1, 0.5, 36, { speed: 6.5, size: 0.14, life: 0.75, color: [0x6aff5a, 0xd4ff9a, 0xffffff] });
+          fx.ring(p.x, p.y + 1, 0.5, { from: 0.3, to: 3.2, life: 0.44, color: 0x6eff6a });
+          this.shockAt(p.x, p.y + 1, 0.8, 0.45);
+          this.post?.triggerPunch(0.009, 0.22);
+          this.flashLight(p.x, p.y + 1, 1.6, 0x6eff6a, 44, 0.5);
+        }
+        break;
+      case 'clear': for (let i = 0; i < 70 * this.fx.q; i++) fx.add('solid', 1 + Math.random() * 14, 14, (Math.random() - 0.5), (Math.random() - 0.5) * 2.2, -1 - Math.random() * 2, 0, { size: 0.09, life: 3.2, spin: 8, g: 1, fade: false, color: [0xff4a5a, 0xffd24a, 0x4ad0ff, 0x6aff7a, 0xffffff][i % 5] }); break;
+      case 'ghost': fx.burst('soft', ev.e.x, ev.e.y, 0.3, 22, { speed: 3.2, size: 0.32, grow: 0.5, life: 0.8, color: 0x6e4c96 }); break;
+      case 'minion': fx.burst('soft', ev.e.x, ev.e.y + 0.5, 0.3, 9, { speed: 2.2, size: 0.26, grow: 0.3, life: 0.5, color: 0xffffff }); break;
+      case 'pulse':
+        fx.burst('glow', ev.e.x, ev.e.y + 0.6, 0.3, 18, { speed: 4.4, size: 0.1, life: 0.35, color: [0x9ff6ff, 0xffffff] });
+        fx.ring(ev.e.x, ev.e.y + 0.6, 0.35, { from: 0.25, to: 2.2, life: 0.32, color: 0x80f4ff });
+        this.flashLight(ev.e.x, ev.e.y + 0.6, 1.2, 0x80f4ff, 26, 0.28);
+        break;
+      case 'level': this.introT = 1; break;
+      case 'thaw': fx.burst('soft', ev.e.x, ev.e.y + ev.e.h * 0.5, 0.3, 7, { speed: 2.2, size: 0.14, life: 0.4, color: 0xffffff, g: 4 }); break;
+      case 'deflect':
+        fx.burst('glow', ev.x, ev.y, 0.25, 10, { speed: 4.2, size: 0.075, life: 0.3, color: 0xbfeaff });
+        fx.ring(ev.x, ev.y, 0.25, { from: 0.15, to: 1.1, life: 0.22, color: 0xbfeaff });
+        break;
+      case 'whirl': fx.burst('soft', ev.e.x, ev.e.y + 0.5, 0.4, 16, { speed: 4.2, size: 0.22, grow: 0.32, life: 0.5, color: 0xbfeaff }); break;
+      case 'melt': fx.burst('soft', ev.e.x, ev.e.y + 0.8, 0.5, 14, { speed: 2.2, size: 0.22, grow: 0.4, life: 0.6, color: 0xd8d8d8, up: 1 }); break;
+      case 'fizzle': fx.burst('soft', ev.x, ev.y + 0.3, 0.2, 12, { speed: 2.2, size: 0.22, grow: 0.4, life: 0.6, color: 0x6a6a6a, up: 1 }); break;
+      case 'hatch': fx.burst('solid', ev.x, ev.y + 0.2, 0.2, 12, { speed: 3.2, size: 0.08, life: 0.5, g: 10, color: ev.k === 'e' ? 0xfff8ea : 0x3c3f4c }); break;
+      case 'bubblePop':
+        fx.burst('soft', ev.x, ev.y, 0.4, 16, { speed: 3.8, size: 0.14, life: 0.4, color: [0xd8f6ff, 0xffffff] });
+        fx.ring(ev.x, ev.y, 0.4, { from: 0.3, to: 1.5, life: 0.25, color: 0xd8f6ff });
+        break;
+      case 'teleport':
+        fx.burst('glow', ev.e.x, ev.e.y + 0.7, 0.6, 24, { speed: 4.4, size: 0.14, life: 0.55, color: [0xbcff5a, 0x4a9a3a] });
+        fx.ring(ev.e.x, ev.e.y + 0.7, 0.6, { from: 0.25, to: 2.2, life: 0.35, color: 0xbcff5a });
+        this.flashLight(ev.e.x, ev.e.y + 0.7, 1.4, 0xbcff5a, 28, 0.35);
+        break;
+      case 'wisp': fx.burst('soft', ev.e.x, ev.e.y, 0.3, 9, { speed: 2.2, size: 0.22, grow: 0.3, life: 0.5, color: 0xbfffe0 }); break;
+      case 'bonusGet':
+        fx.burst('glow', ev.e.x, ev.e.y + 0.6, 0.5, 28, { speed: 5.5, size: 0.12, life: 0.65, color: [0xffd24a, 0xffffff] });
+        fx.ring(ev.e.x, ev.e.y + 0.6, 0.5, { from: 0.25, to: 2.5, life: 0.38, color: 0xffd24a });
+        this.flashLight(ev.e.x, ev.e.y + 0.6, 1.5, 0xffd24a, 34, 0.35);
+        break;
+      case 'perch': case 'takeoff': fx.burst('soft', ev.e.x, ev.e.y + 0.2, 0.3, 6, { speed: 1.6, size: 0.12, life: 0.35, color: 0xe8e0d0 }); break;
+    }
+  }
+
+  render() {
+    if (this.post?.enabled) this.post.render(this.scene, this.camera);
+    else this.renderer.render(this.scene, this.camera);
+  }
 }
 
 function idle() { return new Promise((r) => setTimeout(r, 0)); }
 function dispose(root) {
   root.traverse((o) => {
-    if (o.isMesh || o.isPoints) { o.geometry?.dispose(); if (o.material && o.material !== MAT) o.material.dispose?.(); }
+    if (o.isMesh || o.isPoints) {
+      o.geometry?.dispose();
+      if (o.material && o.material !== MAT && o.material !== FOAM_MAT && !o.material.userData?._shared) o.material.dispose?.();
+    }
   });
 }

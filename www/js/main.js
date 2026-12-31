@@ -37,7 +37,7 @@ loadTick();
 
 async function boot() {
   document.documentElement.dir = RTL() ? 'rtl' : 'ltr';
-  const gr = save.gr ?? (matchMedia('(pointer: coarse)').matches ? 1 : 2);
+  const gr = save.gr ?? 3;
   view = new View($('#c'), gr);
   addEventListener('resize', () => { view.resize(); checkRotate(); });
   const p1 = view.load((p) => setProgress(p * 0.8));
@@ -136,7 +136,7 @@ function showHelp(back) {
 function showSettings(back) {
   const gr = view.gr;
   screen(`<div class="panel"><h2>${t('settings')}</h2>
-    <p>${t('graphics')}</p><div class="seg">${['low', 'mid', 'high'].map((k, i) => `<button data-g="${i}" class="${i === gr ? 'on' : ''}">${t(k)}</button>`).join('')}</div>
+    <p>${t('graphics')}</p><div class="seg">${['low', 'mid', 'high', 'ultra'].map((k, i) => `<button data-g="${i}" class="${i === gr ? 'on' : ''}">${t(k)}</button>`).join('')}</div>
     <p>${t('language')}</p><div class="langs">${LANGS.map(([c, n]) => `<button data-c="${c}" class="${c === lang() ? 'on' : ''}">${n}</button>`).join('')}</div>
     <div class="menu"><button class="bt gray" id="back">${t('back')}</button></div></div>`, (s) => {
     for (const b of s.querySelectorAll('[data-g]')) b.onclick = () => { const g = Number(b.dataset.g); save.gr = g; autoGr = false; view.setGraphics(g); showSettings(back); };
@@ -354,7 +354,7 @@ function autoGraphics(dt) {
   if (fpsT >= 4) {
     const fps = fpsN / fpsT;
     fpsT = 0; fpsN = 0;
-    if (fps < 40 && view.gr > 0) view.setGraphics(view.gr - 1);
+    if (fps < 28 && view.gr > 0) view.setGraphics(view.gr - 1);
     if (performance.now() > 70000) autoGr = false;
   }
 }

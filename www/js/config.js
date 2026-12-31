@@ -1,5 +1,5 @@
 // Popeye Brows — tek ayar kaynağı. Oyun değerleri OYUN.md ile aynı tutulur.
-export const SURUM = 'v0.02';
+export const SURUM = 'v0.03';
 
 // Arena: 16 sütun, satır 0 zemin (üstü y=1). Tasarlanan 12 satır r=12..1.
 export const C = {
@@ -121,9 +121,10 @@ export const WORLDS = [
 ];
 export const LEVEL_COUNT = 50;
 
-// Grafik kademeleri: 0 düşük, 1 orta, 2 yüksek
+// Grafik kademeleri: 0 düşük (hafif/eski görünüm), 1 orta, 2 yüksek, 3 ultra (HDR + MSAA + RCAS + dinamik ışık)
 export const GRAPHICS = [
-  { dpr: 1, shadow: 0, aa: false, fx: 0.5 },
-  { dpr: 1.5, shadow: 1024, aa: false, fx: 0.8 },
-  { dpr: 2, shadow: 2048, aa: true, fx: 1 },
+  { dpr: 1,    shadow: 0,    aa: false, fx: 0.5,  ultra: 0.0,  env: false, post: false, bloom: false, msaa: 0, sharp: 0.0,  dlights: 0, contact: false },
+  { dpr: 1.5,  shadow: 1024, aa: false, fx: 0.8,  ultra: 0.55, env: true,  post: true,  bloom: true,  msaa: 0, sharp: 0.28, dlights: 1, contact: true  },
+  { dpr: 2,    shadow: 2048, aa: true,  fx: 1.0,  ultra: 0.85, env: true,  post: true,  bloom: true,  msaa: 2, sharp: 0.50, dlights: 2, contact: true  },
+  { dpr: 2.25, shadow: 4096, aa: true,  fx: 1.35, ultra: 1.0,  env: true,  post: true,  bloom: true,  msaa: 4, sharp: 0.68, dlights: 3, contact: true  },
 ];

@@ -1,4 +1,4 @@
-# Popeye Brows — oyun değerleri (v0.02)
+# Popeye Brows — oyun değerleri (v0.03)
 
 ## Oynanış
 - Arena 16 × 13 karo; zemin r=0 (üstü y=1). Platformlar tek yönlü: alttan geçilir, üstüne basılır.
@@ -47,7 +47,7 @@ Snow Bros'taki her düşman davranışının bir karşılığı var; görünüş
 Dokunmatik: sol ◀ ▶, sağ ● köpük, ▲ zıpla (tarayıcıda da görünür). Klavye: ← → / A D, ↑ / W / Space / Z zıpla, X / J / C köpük, P / Esc duraklat, O tam ekran. Oyun kolu desteklenir.
 
 ## Grafik
-Düşük / Orta / Yüksek (`GRAPHICS`): çözünürlük 1 / 1,5 / 2, gölge yok / 1024 / 2048, kenar yumuşatma yalnız yüksekte. Oyuncu seçmediyse ilk dakikada FPS < 40 ise bir kademe iner.
+Düşük / Orta / Yüksek / Ultra (`GRAPHICS`, varsayılan Ultra): çözünürlük 1 / 1,5 / 2 / 2,25, gölge yok / 1024 / 2048 / 4096, PBR triplanar prosedürel normal dokuları (pul, taş, ahşap, metal, buz), dünyaya özel HDR çevre yansımaları (PMREM IBL), 3 noktalı ışık + havuzlu dinamik savaş ışıkları, zemin temas gölgeleri, HalfFloat MSAA HDR Dual-Kawase Bloom + ACES + AMD RCAS keskinleştirme + optik şok dalgası. Oyuncu seçmediyse ilk dakikada FPS < 28 ise bir kademe iner.
 
 ## Ses ve müzik
 Efektler: wyzowl/sfx-kit (CC0). Modeller sayfası: `www/modeller.html` (Popeye, bütün düşmanlar, bosslar, eşyalar, mermiler). Müzik (OpenGameArt, CC0): Liman "Pirate Game Tune", Resif "Tarlite Swamplands 7", Ada "Pirate's Orchestra", Buzul "Icy Heights", Hayalet "Swamp Theme Loop", Boss "Epic Boss Battle" (Juhani Junkala). Mono OGG.
