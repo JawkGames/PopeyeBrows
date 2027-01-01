@@ -1,4 +1,4 @@
-# Popeye Brows — oyun değerleri (v0.03)
+# Popeye Brows — oyun değerleri (v0.04)
 
 ## Oynanış
 - Arena 16 × 13 karo; zemin r=0 (üstü y=1). Platformlar tek yönlü: alttan geçilir, üstüne basılır.

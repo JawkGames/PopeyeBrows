@@ -51,7 +51,7 @@ const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1));
 renderer.outputColorSpace = T.SRGBColorSpace;
 renderer.toneMapping = T.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.08;
+renderer.toneMappingExposure = 0.92;
 renderer.setScissorTest(true);
 renderer.setClearColor(0x000000, 0);
 setUltraDetail(1.0);
@@ -61,12 +61,12 @@ const cards = [];
 
 function sceneFor(obj, { spin = 0.6, h, y = 0 } = {}) {
   const scene = new T.Scene();
-  if (studioEnv) { scene.environment = studioEnv; scene.environmentIntensity = 1.1; }
-  scene.add(new T.HemisphereLight(0xdff2ff, 0x2c4054, 1.15));
-  const sun = new T.DirectionalLight(0xfff4e0, 2.35);
+  if (studioEnv) { scene.environment = studioEnv; scene.environmentIntensity = 0.56; }
+  scene.add(new T.HemisphereLight(0xa4ccf0, 0x263448, 0.52));
+  const sun = new T.DirectionalLight(0xffeacc, 1.65);
   sun.position.set(-4, 6, 7);
   scene.add(sun);
-  const rim = new T.DirectionalLight(0x78ccff, 1.25);
+  const rim = new T.DirectionalLight(0x4caae8, 0.68);
   rim.position.set(5, 4, -6);
   scene.add(rim);
   const wrap = new T.Group();

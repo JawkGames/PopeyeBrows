@@ -269,14 +269,14 @@ export function vfxTextures() {
   return set;
 }
 
-// 8. Dünyaya özel HDR IBL çevre haritaları (PMREMGenerator ile gerçek metalik ve ıslak yansımalar)
+// 8. Dünyaya özel dengeli HDR IBL çevre haritaları (patlamasız, doygun ve derin metal/göz yansımaları)
 const ENV_PRESETS = {
-  liman:   { sky: 0x56b2ff, horizon: 0xdff4ff, ground: 0x1a5e8f, sun: 0xfff5d6, sunPos: [-12, 18, 12], sunPow: 10, fill: 0x7fd4ff, fillPos: [15, 6, 10], fillPow: 3.5, rim: 0xffe2b0, rimPos: [4, 14, -18], rimPow: 4.5 },
-  resif:   { sky: 0x24b4d8, horizon: 0x12789a, ground: 0x1a3846, sun: 0xb8f6ff, sunPos: [-6, 22, 8],   sunPow: 8,  fill: 0x4ae8cc, fillPos: [14, -4, 10], fillPow: 3.2, rim: 0xff88a8, rimPos: [-12, 8, -14], rimPow: 2.8 },
-  ada:     { sky: 0x52368a, horizon: 0xff985a, ground: 0x3b2c32, sun: 0xffcc6a, sunPos: [-16, 10, 10], sunPow: 11, fill: 0xff7048, fillPos: [14, 4, 12],  fillPow: 3.5, rim: 0xffd088, rimPos: [0, 12, -16],  rimPow: 4.5 },
-  buzul:   { sky: 0x74aee8, horizon: 0xeaf6ff, ground: 0x50769a, sun: 0xfffaf2, sunPos: [-10, 17, 12], sunPow: 9,  fill: 0x6effcc, fillPos: [14, 14, -12], fillPow: 4.2, rim: 0xb8e8ff, rimPos: [8, 10, -14],  rimPow: 4.0 },
-  hayalet: { sky: 0x101430, horizon: 0x262856, ground: 0x0d1220, sun: 0xc2e4ff, sunPos: [10, 18, 10],  sunPow: 7,  fill: 0x4aff8e, fillPos: [-14, 6, 8],  fillPow: 4.0, rim: 0x8a9aff, rimPos: [-8, 14, -16], rimPow: 3.8 },
-  studio:  { sky: 0xaad6ff, horizon: 0xf4f8ff, ground: 0x3a4a5c, sun: 0xfff6e4, sunPos: [-10, 16, 14], sunPow: 9,  fill: 0x88ccff, fillPos: [14, 8, 10],  fillPow: 4.0, rim: 0xffd8aa, rimPos: [6, 12, -14],  rimPow: 5.0 },
+  liman:   { sky: 0x1656a8, horizon: 0x56a4de, ground: 0x0b2a46, sun: 0xffe6a8, sunPos: [-12, 18, 12], sunPow: 3.4, fill: 0x2e88c8, fillPos: [15, 6, 10],  fillPow: 1.1, rim: 0xffc882, rimPos: [4, 14, -18],  rimPow: 1.6 },
+  resif:   { sky: 0x0c6e92, horizon: 0x084664, ground: 0x071d28, sun: 0x70e0f4, sunPos: [-6, 22, 8],   sunPow: 2.8, fill: 0x1ab49e, fillPos: [14, -4, 10], fillPow: 1.1, rim: 0xd84c78, rimPos: [-12, 8, -14], rimPow: 1.2 },
+  ada:     { sky: 0x281856, horizon: 0xd86234, ground: 0x22141a, sun: 0xffa842, sunPos: [-16, 10, 10], sunPow: 3.6, fill: 0xc84824, fillPos: [14, 4, 12],  fillPow: 1.2, rim: 0xffb258, rimPos: [0, 12, -16],  rimPow: 1.6 },
+  buzul:   { sky: 0x205292, horizon: 0x6caae0, ground: 0x1e3a58, sun: 0xffecc8, sunPos: [-10, 17, 12], sunPow: 3.0, fill: 0x28cc9c, fillPos: [14, 14, -12], fillPow: 1.5, rim: 0x6ec2f0, rimPos: [8, 10, -14],  rimPow: 1.4 },
+  hayalet: { sky: 0x080b1e, horizon: 0x1a1e44, ground: 0x060912, sun: 0x8cc0e8, sunPos: [10, 18, 10],  sunPow: 2.6, fill: 0x22c864, fillPos: [-14, 6, 8],  fillPow: 1.4, rim: 0x5264c8, rimPos: [-8, 14, -16], rimPow: 1.4 },
+  studio:  { sky: 0x4888c8, horizon: 0x8cbce0, ground: 0x1a2838, sun: 0xfff0d0, sunPos: [-10, 16, 14], sunPow: 3.2, fill: 0x4c9ad8, fillPos: [14, 8, 10],  fillPow: 1.2, rim: 0xffc688, rimPos: [6, 12, -14],  rimPow: 1.7 },
 };
 
 export function getWorldEnv(renderer, id = 'studio') {
@@ -287,7 +287,6 @@ export function getWorldEnv(renderer, id = 'studio') {
   const pmrem = new T.PMREMGenerator(renderer);
   pmrem.compileEquirectangularShader();
   const s = new T.Scene();
-  // Gök kubbe gradyanı
   const domeGeo = new T.SphereGeometry(40, 24, 16);
   const pos = domeGeo.attributes.position;
   const cols = new Float32Array(pos.count * 3);
@@ -302,7 +301,6 @@ export function getWorldEnv(renderer, id = 'studio') {
   const domeMat = new T.MeshBasicMaterial({ vertexColors: true, side: T.BackSide, toneMapped: false });
   s.add(new T.Mesh(domeGeo, domeMat));
 
-  // Parlak HDR stüdyo / güneş ışık panelleri (keskin yansımalar için >1 HDR şiddet)
   const panels = [];
   const addPanel = (col, power, position, sx, sy) => {
     const c = new T.Color(col).multiplyScalar(power);
@@ -312,11 +310,10 @@ export function getWorldEnv(renderer, id = 'studio') {
     s.add(m);
     panels.push(m);
   };
-  addPanel(P.sun, P.sunPow, P.sunPos, 9, 9);
-  addPanel(P.fill, P.fillPow, P.fillPos, 16, 10);
-  addPanel(P.rim, P.rimPow, P.rimPos, 18, 8);
-  // Üst yumuşak yansıma şeridi (metal ve göz parıltısı için)
-  addPanel(P.horizon, 2.2, [0, 26, 4], 22, 6);
+  addPanel(P.sun, P.sunPow, P.sunPos, 7, 7);
+  addPanel(P.fill, P.fillPow, P.fillPos, 13, 8);
+  addPanel(P.rim, P.rimPow, P.rimPos, 14, 7);
+  addPanel(P.horizon, 0.9, [0, 26, 4], 16, 5);
 
   const rt = pmrem.fromScene(s, 0.035);
   domeGeo.dispose(); domeMat.dispose();

@@ -42,17 +42,26 @@ export function sample(rows,t){
   return b.map((v,j)=>v+.5*u*(c[j]-a[j]+u*(2*a[j]-5*v+4*c[j]-d[j]+u*(3*(v-c[j])+d[j]-a[j]))));
 }
 
-// One indexed batch per rigid bone. Finish, microstructure and PBR surface type
-// share vertex attributes so mixing scales, cloth, bone, eyes and brass needs no draw split.
+// One indexed batch per rigid bone. Finish, microstructure, organic vertex paint
+// and PBR surface type share vertex attributes so a continuous sculpted mesh needs no draw split.
+const _tmpPaint = new T.Color();
 export class Sculpt {
   p=[]; c=[]; f=[]; m=[]; idx=[];
   mat=0;
-  grid(col,n,m,fn,wrap=true,flip=false,finish=metals.has(col)?1:0,grain=.65,mat=null,scale=1){
+  grid(col,n,m,fn,wrap=true,flip=false,finish=metals.has(col)?1:0,grain=.65,mat=null,scale=1,paint=null){
     const base=this.p.length/3,w=n+(wrap?0:1),tint=color(col);
     const matId = mat !== null ? mat : (finish < 0 ? M.SKIN : metals.has(col) ? M.METAL : this.mat);
     for(let j=0;j<=m;j++)for(let i=0;i<w;i++){
-      const [x,y,z,light=1]=fn(i/n,j/m);
-      this.p.push(x,y,z);this.c.push(tint.r*light,tint.g*light,tint.b*light);
+      const u=i/n, v=j/m;
+      const [x,y,z,light=1]=fn(u,v);
+      this.p.push(x,y,z);
+      if(paint){
+        _tmpPaint.copy(tint);
+        paint(_tmpPaint,x,y,z,u,v);
+        this.c.push(_tmpPaint.r*light,_tmpPaint.g*light,_tmpPaint.b*light);
+      }else{
+        this.c.push(tint.r*light,tint.g*light,tint.b*light);
+      }
       this.f.push(finish,grain);
       this.m.push(matId,scale);
       if(j<m&&i<n){
@@ -63,17 +72,17 @@ export class Sculpt {
     }
   }
   // [height, half width, half depth, depth offset, lateral offset, shade]
-  loft(col,rows,{n=32,steps=(rows.length-1)*2,shape=1,warp,finish,grain,mat=null,scale=1}={}){
+  loft(col,rows,{n=32,steps=(rows.length-1)*2,shape=1,warp,finish,grain,mat=null,scale=1,paint=null}={}){
     const sp=x=>Math.sign(x)*Math.pow(abs(x),shape);
     this.grid(col,n,steps,(u,v)=>{
       const [y,w,d,z=0,x=0,l=1]=sample(rows,v),a=u*tau;
       const p=[x+sp(sin(a))*w,y,z+sp(cos(a))*d,l];
       return warp?warp(p,a,v):p;
-    },true,false,finish,grain,mat,scale);
+    },true,false,finish,grain,mat,scale,paint);
   }
   // Variable-radius sweep with parallel transport. A width or depth of zero
   // tapers the ends of cloth ties, fingers and ornamental reliefs.
-  sweep(col,rows,{n=10,steps=(rows.length-1)*3,axis=[1,0,0],shape=1,finish,grain,warp,mat=null,scale=1}={}){
+  sweep(col,rows,{n=10,steps=(rows.length-1)*3,axis=[1,0,0],shape=1,finish,grain,warp,mat=null,scale=1,paint=null}={}){
     const pts=Array.from({length:steps+1},(_,i)=>sample(rows,i/steps));
     let x=V(...axis),z;
     this.grid(col,n,steps,(u,v)=>{
@@ -87,7 +96,7 @@ export class Sculpt {
       const s=sp(sin(angle))*w,t=sp(cos(angle))*d;
       const p=[a+x.x*s+z.x*t,b+x.y*s+z.y*t,c+x.z*s+z.z*t,l];
       return warp?warp(p,angle,v):p;
-    },true,false,finish,grain,mat,scale);
+    },true,false,finish,grain,mat,scale,paint);
   }
   line(col,r,pts,opts={}){
     this.sweep(col,pts.map(([x,y,z])=>[x,y,z,r]),{n:7,steps:Math.max(4,pts.length*2),...opts});
@@ -96,7 +105,7 @@ export class Sculpt {
     this.grid(col,opts.n||14,opts.m||8,(u,v)=>{
       const a=tau*u,b=pi*(v-.5);
       return [x+w*sin(a)*cos(b),y+h*sin(b),z+d*cos(a)*cos(b),.84+.2*v];
-    },true,false,opts.finish,opts.grain ?? .25,opts.mat ?? null,opts.scale ?? 1);
+    },true,false,opts.finish,opts.grain ?? .25,opts.mat ?? null,opts.scale ?? 1,opts.paint ?? null);
   }
   oval(col,r,x,y,z,w,h,opts={}){
     this.line(col,r,Array.from({length:29},(_,i)=>[x+w*sin(tau*i/28),y+h*cos(tau*i/28),z]),{axis:[0,0,1],steps:28,...opts});
@@ -121,16 +130,14 @@ export class Sculpt {
   }
 }
 
-// Ultra PBR Çoklu-Yüzey Gölgelendiricisi:
-// Gerçek metalness, triplanar prosedürel normal kabartması (pul, taş, ahşap, metal, buz),
-// ıslak cila yansımaları, yarı saydam SSS yüzgeç/deri ışık geçişi ve yanardönerlik.
+// Ultra PBR Çoklu-Yüzey Gölgelendiricisi (patlamasız, derin gölgeli ve doygun renkli):
 export function studioMaterial(){
   const tex = pbrTextures();
   const mat=new T.MeshStandardMaterial({
     vertexColors:true,
     roughness:.58,
     metalness:0.0,
-    envMapIntensity:1.15,
+    envMapIntensity:0.85,
     side:T.DoubleSide,
   });
   mat.onBeforeCompile=shader=>{
@@ -179,7 +186,6 @@ export function studioMaterial(){
       varying vec3 vAxisY;
       varying vec3 vAxisZ;
 
-      // Tam çözünürlüklü analitik triplanar normal + yükseklik + oyuk örnekleme
       void sampleTriPBR(sampler2D tex, vec3 p, vec3 nObj, vec3 w, float freq, out vec3 nPerturbObj, out float hOut, out float cavOut) {
         vec4 sx = texture2D(tex, p.yz * freq);
         vec4 sy = texture2D(tex, p.xz * freq);
@@ -187,7 +193,6 @@ export function studioMaterial(){
         vec2 gx = sx.rg * 2.0 - 1.0;
         vec2 gy = sy.rg * 2.0 - 1.0;
         vec2 gz = sz.rg * 2.0 - 1.0;
-        // Her projeksiyon düzleminin teğet sapması nesne uzayında birleştirilir
         vec3 px = vec3(0.0, gx.x, gx.y);
         vec3 py = vec3(gy.x, 0.0, gy.y);
         vec3 pz = vec3(gz.x, gz.y, 0.0);
@@ -219,64 +224,57 @@ export function studioMaterial(){
         vec3 triW = pow(max(vec3(0.0001), abs(nObj)), vec3(4.0));
         triW /= max(triW.x + triW.y + triW.z, 0.0001);
 
-        // Yüzey türüne göre özel PBR prosedürel normal + yükseklik + oyuk haritası
         vec3 nPerturbObj = vec3(0.0);
         float hVal = 0.5;
         float cavRaw = 0.5;
         float bumpStr = 0.0;
         if (uQ > 0.05) {
-          if (isScale > 0.5)      { sampleTriPBR(tScale, vLocalP, nObj, triW, 1.75 * mScale, nPerturbObj, hVal, cavRaw); bumpStr = 0.42; }
-          else if (isStone > 0.5) { sampleTriPBR(tStone, vLocalP, nObj, triW, 0.72 * mScale, nPerturbObj, hVal, cavRaw); bumpStr = 0.58; }
-          else if (isWood > 0.5)  { sampleTriPBR(tWood,  vLocalP, nObj, triW, 0.65 * mScale, nPerturbObj, hVal, cavRaw); bumpStr = 0.45; }
-          else if (isMetal > 0.5) { sampleTriPBR(tMetal, vLocalP, nObj, triW, 1.45 * mScale, nPerturbObj, hVal, cavRaw); bumpStr = 0.24; }
-          else if (isIce > 0.5)   { sampleTriPBR(tIce,   vLocalP, nObj, triW, 0.85 * mScale, nPerturbObj, hVal, cavRaw); bumpStr = 0.48; }
+          if (isScale > 0.5)      { sampleTriPBR(tScale, vLocalP, nObj, triW, 1.85 * mScale, nPerturbObj, hVal, cavRaw); bumpStr = 0.46; }
+          else if (isStone > 0.5) { sampleTriPBR(tStone, vLocalP, nObj, triW, 0.78 * mScale, nPerturbObj, hVal, cavRaw); bumpStr = 0.62; }
+          else if (isWood > 0.5)  { sampleTriPBR(tWood,  vLocalP, nObj, triW, 0.68 * mScale, nPerturbObj, hVal, cavRaw); bumpStr = 0.48; }
+          else if (isMetal > 0.5) { sampleTriPBR(tMetal, vLocalP, nObj, triW, 1.50 * mScale, nPerturbObj, hVal, cavRaw); bumpStr = 0.28; }
+          else if (isIce > 0.5)   { sampleTriPBR(tIce,   vLocalP, nObj, triW, 0.90 * mScale, nPerturbObj, hVal, cavRaw); bumpStr = 0.52; }
         }
 
-        // Mesafeye bağlı mikro-detay yumuşatması (parlamasız, keskin)
         vec3 pixel = fwidth(vLocalP);
         float detailFade = 1.0 - smoothstep(0.004, 0.028, max(pixel.x, max(pixel.y, pixel.z)));
 
-        // Kumaş dokusu & organik mikro-pürüz (Popeye üniforması ve mat yüzeyler)
         vec3 cell = fract(floor(vLocalP * 235.0) * vec3(0.1031, 0.11369, 0.13787));
         cell += dot(cell, cell.yzx + 19.19);
         float grain = fract((cell.x + cell.y) * cell.z) - 0.5;
         float weave = sin(dot(vLocalP, vec3(404., 155., 186.))) * sin(dot(vLocalP, vec3(-288., 474., 119.)));
-        float clothDetail = detailFade * vFinish.y * (grain * 0.21 + weave * 0.065 * (1.0 - isSkin));
+        float clothDetail = detailFade * vFinish.y * (grain * 0.20 + weave * 0.06 * (1.0 - isSkin));
         diffuseColor.rgb *= 1.0 + isCloth * clothDetail;
 
-        // Prosedürel PBR kabartma oyuğu ve renk derinliği (pul kenarları, taş çatlakları, ahşap lifleri)
+        // Zengin oyuk derinliği (pul araları, kaya çatlakları, ahşap lifleri)
         float cav = (cavRaw - 0.5) * 2.0;
         diffuseColor.rgb *= 1.0 + uQ * (
-          isScale * (cav * 0.22 + (hVal - 0.5) * 0.18) +
-          isStone * (cav * 0.32 + (hVal - 0.5) * 0.24) +
-          isWood  * (cav * 0.26 + (hVal - 0.5) * 0.28) +
-          isMetal * (cav * 0.14 + (hVal - 0.5) * 0.12) +
-          isIce   * (cav * 0.20 + (hVal - 0.5) * 0.16)
+          isScale * (cav * 0.24 + (hVal - 0.5) * 0.18) +
+          isStone * (cav * 0.34 + (hVal - 0.5) * 0.24) +
+          isWood  * (cav * 0.28 + (hVal - 0.5) * 0.28) +
+          isMetal * (cav * 0.16 + (hVal - 0.5) * 0.12) +
+          isIce   * (cav * 0.22 + (hVal - 0.5) * 0.18)
         );
-        float upFace = clamp(nObj.y * 0.5 + 0.5, 0.0, 1.0);
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.06, 1.08, 1.12), uQ * isIce * upFace * 0.25);
 
-        // Yüzey türüne göre fiziksel pürüzlülük (roughnessFactor)
-        float baseR = mix(0.66, 0.28, polish);
-        baseR = mix(baseR, mix(0.22, 0.42, 1.0 - hVal), isScale * uQ);
-        baseR = mix(baseR, mix(0.14, 0.36, 1.0 - hVal), isMetal);
-        baseR = mix(baseR, mix(0.74, 0.94, 1.0 - hVal), isStone * uQ);
-        baseR = mix(baseR, mix(0.05, 0.20, 1.0 - hVal), isIce);
-        baseR = mix(baseR, mix(0.52, 0.84, 1.0 - hVal), isWood * uQ);
-        baseR = mix(baseR, 0.04, isEye);
-        baseR = mix(baseR, 0.54, isSkin);
-        baseR = mix(baseR, 0.30, isFin);
-        roughnessFactor = clamp(baseR, 0.04, 0.96);
+        float baseR = mix(0.68, 0.32, polish);
+        baseR = mix(baseR, mix(0.28, 0.48, 1.0 - hVal), isScale * uQ);
+        baseR = mix(baseR, mix(0.16, 0.38, 1.0 - hVal), isMetal);
+        baseR = mix(baseR, mix(0.76, 0.94, 1.0 - hVal), isStone * uQ);
+        baseR = mix(baseR, mix(0.10, 0.28, 1.0 - hVal), isIce);
+        baseR = mix(baseR, mix(0.56, 0.86, 1.0 - hVal), isWood * uQ);
+        baseR = mix(baseR, 0.06, isEye);
+        baseR = mix(baseR, 0.56, isSkin);
+        baseR = mix(baseR, 0.36, isFin);
+        roughnessFactor = clamp(baseR, 0.06, 0.96);
       `)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
-        float mAuto = isMetal * mix(0.74, 0.95, polish);
-        float mIce  = isIce * 0.16;
-        metalnessFactor = clamp(max(mAuto, mIce), 0.0, 0.96);
+        float mAuto = isMetal * mix(0.72, 0.92, polish);
+        float mIce  = isIce * 0.10;
+        metalnessFactor = clamp(max(mAuto, mIce), 0.0, 0.94);
       `)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        // Tam çözünürlüklü analitik triplanar normal haritası (sıfır 2x2 bloklaşma, sıfır dikiş çizgisi)
         if (uQ > 0.05 && bumpStr > 0.001) {
-          float bFade = mix(0.55, 1.0, detailFade) * uQ * bumpStr * (0.85 + 0.3 * vFinish.y);
+          float bFade = mix(0.58, 1.0, detailFade) * uQ * bumpStr * (0.85 + 0.3 * vFinish.y);
           vec3 nPerturbView = vAxisX * nPerturbObj.x + vAxisY * nPerturbObj.y + vAxisZ * nPerturbObj.z;
           normal = normalize(normal + nPerturbView * bFade + vec3(1e-5));
         }
@@ -284,40 +282,32 @@ export function studioMaterial(){
       .replace('#include <opaque_fragment>', `
         vec3 viewDir = normalize(vViewPosition + vec3(1e-5));
         float ndv = clamp(dot(normal, viewDir), 0.0, 1.0);
-        float fres3 = pow(max(0.0001, 1.0 - ndv), 3.0);
+        float fres3 = pow(max(0.0001, 1.0 - ndv), 3.4);
         float fres5 = pow(max(0.0001, 1.0 - ndv), 5.0);
         vec3 refl = reflect(-viewDir, normal);
-        float lightbox = smoothstep(0.82, 0.99, dot(refl, normalize(vec3(-0.52, 0.68, 0.58))));
-        float catch2   = smoothstep(0.92, 0.998, dot(refl, normalize(vec3(0.48, 0.55, 0.68))));
-        float band = pow(max(0.0001, 1.0 - abs(refl.y - 0.25)), 6.0);
+        float lightbox = smoothstep(0.88, 0.996, dot(refl, normalize(vec3(-0.52, 0.68, 0.58))));
+        float catch2   = smoothstep(0.95, 0.999, dot(refl, normalize(vec3(0.48, 0.55, 0.68))));
 
-        // Stüdyo & ıslak cila (clearcoat) yansımaları
-        outgoingLight += polish * (vec3(0.09) + 0.65 * diffuseColor.rgb) * (lightbox * 0.85 + band * 0.42 + fres3 * 0.38);
+        // Patlamasız, keskin ve doygun cila / ıslak deri / göz / yüzgeç vurguları
+        outgoingLight += polish * (vec3(0.04) + 0.28 * diffuseColor.rgb) * (lightbox * 0.55 + fres3 * 0.22);
 
-        // Islak deniz canavarı pulu: parlak mukus clearcoat + su altı kenar parıltısı
-        float wetSpec = pow(max(0.0001, dot(refl, normalize(vec3(-0.35, 0.78, 0.52)))), 36.0);
-        outgoingLight += uQ * isScale * (vec3(0.68, 0.84, 1.0) * (wetSpec * 0.45 + fres5 * 0.28) + diffuseColor.rgb * fres3 * 0.26);
+        float wetSpec = pow(max(0.0001, dot(refl, normalize(vec3(-0.35, 0.78, 0.52)))), 44.0);
+        outgoingLight += uQ * isScale * (vec3(0.45, 0.65, 0.85) * (wetSpec * 0.26 + fres5 * 0.14) + diffuseColor.rgb * fres3 * 0.16);
 
-        // Parlak ıslak göz korneası & inci: ikili keskin ışık noktası + ince sedef yanardönerliği
         vec3 irid = 0.5 + 0.5 * cos(6.2831 * (ndv * 1.4 + vec3(0.0, 0.33, 0.67)));
-        outgoingLight += isEye * (vec3(1.45, 1.48, 1.55) * (lightbox * 0.9 + catch2 * 1.1) + irid * fres3 * 0.22 * uQ);
+        outgoingLight += isEye * (vec3(0.95, 0.98, 1.05) * (lightbox * 0.55 + catch2 * 0.72) + irid * fres3 * 0.12 * uQ);
 
-        // Kristal buz: keskin iç saçılım (cyan SSS) + ayna kenar yansıması
-        outgoingLight += uQ * isIce * (vec3(0.28, 0.72, 1.0) * (fres3 * 0.55 + 0.14) + vec3(1.1, 1.25, 1.35) * (lightbox * 0.7 + catch2 * 0.5));
+        outgoingLight += uQ * isIce * (vec3(0.12, 0.45, 0.78) * (fres3 * 0.32 + 0.06) + vec3(0.65, 0.82, 0.98) * lightbox * 0.42);
 
-        // Yarı saydam yüzgeç zarı & yosun yaprağı: güneşten arkadan sızan SSS ışık geçişi
-        outgoingLight += uQ * isFin * (diffuseColor.rgb * (0.28 + fres3 * 0.75) + vec3(0.18, 0.26, 0.22) * fres3);
+        // Yüzgeç zarında doygun renkli alt-yüzey ışık geçişi
+        outgoingLight += uQ * isFin * (diffuseColor.rgb * (0.14 + fres3 * 0.42));
 
-        // Ten & sıcak organik SSS (Popeye elleri/kolları ve canlı yüzeyler)
-        outgoingLight += fres3 * (vec3(0.05, 0.06, 0.085) + isSkin * vec3(0.24, 0.075, 0.02));
-        outgoingLight += isSkin * diffuseColor.rgb * vec3(0.14, 0.065, 0.042);
-
-        // Kumaş kadife kenar parıltısı (sheen)
-        outgoingLight += uQ * isCloth * diffuseColor.rgb * fres3 * 0.16;
+        // Sıcak ten SSS (Popeye elleri/kolları)
+        outgoingLight += isSkin * (fres3 * vec3(0.14, 0.045, 0.015) + diffuseColor.rgb * vec3(0.06, 0.025, 0.015));
 
         #include <opaque_fragment>`);
   };
-  mat.customProgramCacheKey = () => 'pb-ultra-pbr-v3';
+  mat.customProgramCacheKey = () => 'pb-ultra-pbr-v4';
   return mat;
 }
 

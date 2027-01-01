@@ -1,5 +1,5 @@
-// Model kiti: Ultra PBR Sculpt sistemi (çoklu yüzey doku/normal, gerçek metalik IBL,
-// HDR parlama, spektral hayalet, yanardöner deniz köpüğü ve eklemli karakter parçaları).
+// Model kiti: Ultra PBR Sculpt sistemi (tek parça boyalı organik ağlar, derin renkler,
+// kontrollü HDR parlama, spektral hayalet, yanardöner deniz köpüğü ve anatomik göz yuvası).
 import * as T from '../lib/three.module.js';
 import { mergeGeometries } from '../lib/BufferGeometryUtils.js';
 import { Sculpt, studioMaterial, M, MAT_UNIFORMS, setUltraDetail, updateMaterialTime } from './hero/sculpt.js';
@@ -7,7 +7,7 @@ import { Sculpt, studioMaterial, M, MAT_UNIFORMS, setUltraDetail, updateMaterial
 export { Sculpt, M, setUltraDetail, updateMaterialTime };
 export const MAT = studioMaterial();
 
-// HDR Emissive parlama malzemesi (HalfFloat Bloom'u tetikler, hafif canlı nabız atar)
+// Kontrollü HDR Emissive parlama malzemesi (beyazlatmadan canlı renkli HDR parıltı)
 export const GLOW = (() => {
   const m = new T.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
   m.onBeforeCompile = (shader) => {
@@ -18,30 +18,29 @@ export const GLOW = (() => {
     );
     shader.fragmentShader = 'uniform float uTime;\nuniform float uUltra;\nvarying vec3 vGlowP;\n' + shader.fragmentShader.replace(
       '#include <opaque_fragment>', `
-        float pulse = 0.92 + 0.12 * sin(uTime * 5.2 + vGlowP.y * 6.0 + vGlowP.x * 4.0);
-        // Ultra'da >1.0 HDR parlaklık seçici bloom halesi üretir
-        float hdr = mix(1.05, 1.95, clamp(uUltra, 0.0, 1.0)) * pulse;
+        float pulse = 0.94 + 0.08 * sin(uTime * 4.8 + vGlowP.y * 6.0 + vGlowP.x * 4.0);
+        float hdr = mix(1.0, 1.52, clamp(uUltra, 0.0, 1.0)) * pulse;
         outgoingLight *= hdr;
         #include <opaque_fragment>
       `
     );
   };
-  m.customProgramCacheKey = () => 'pb-hdr-glow-v3';
+  m.customProgramCacheKey = () => 'pb-hdr-glow-v4';
   return m;
 })();
 
-// Spektral hayalet / yarı saydam biyolüminesans (Fresnel HDR kenar + akan enerji dalgası)
+// Spektral hayalet / yarı saydam biyolüminesans (doygun renkli Fresnel kenar, beyaz patlamasız)
 export const GHOST = (() => {
   const m = new T.MeshStandardMaterial({
     vertexColors: true,
     transparent: true,
-    opacity: 0.64,
-    roughness: 0.18,
-    metalness: 0.05,
+    opacity: 0.72,
+    roughness: 0.22,
+    metalness: 0.04,
     depthWrite: false,
     side: T.DoubleSide,
-    emissive: 0x224860,
-    emissiveIntensity: 0.65,
+    emissive: 0x0c283c,
+    emissiveIntensity: 0.45,
   });
   m.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = MAT_UNIFORMS.uTime;
@@ -52,56 +51,56 @@ export const GHOST = (() => {
     shader.fragmentShader = 'uniform float uTime;\nuniform float uUltra;\nvarying vec3 vGhostP;\n' + shader.fragmentShader.replace(
       '#include <opaque_fragment>', `
         vec3 gView = normalize(vViewPosition + vec3(1e-5));
-        float gFres = pow(max(0.0001, 1.0 - abs(dot(normalize(normal + vec3(1e-5)), gView))), 2.2);
-        float wisp = 0.72 + 0.28 * sin(vGhostP.y * 12.0 - uTime * 3.8 + sin(vGhostP.x * 8.0 + uTime * 1.9));
-        float gHdr = mix(1.0, 2.0, clamp(uUltra, 0.0, 1.0));
-        outgoingLight += diffuseColor.rgb * (gFres * 1.45 * gHdr + 0.18 * wisp);
-        diffuseColor.a = clamp(diffuseColor.a * (0.42 + gFres * 0.85) * (0.85 + 0.15 * wisp), 0.18, 0.94);
+        float gFres = pow(max(0.0001, 1.0 - abs(dot(normalize(normal + vec3(1e-5)), gView))), 2.3);
+        float wisp = 0.78 + 0.22 * sin(vGhostP.y * 12.0 - uTime * 3.8 + sin(vGhostP.x * 8.0 + uTime * 1.9));
+        float gHdr = mix(0.85, 1.28, clamp(uUltra, 0.0, 1.0));
+        outgoingLight += diffuseColor.rgb * (gFres * 0.95 * gHdr + 0.10 * wisp);
+        diffuseColor.a = clamp(diffuseColor.a * (0.48 + gFres * 0.75) * (0.88 + 0.12 * wisp), 0.22, 0.94);
         #include <opaque_fragment>
       `
     );
   };
-  m.customProgramCacheKey = () => 'pb-spectral-ghost-v3';
+  m.customProgramCacheKey = () => 'pb-spectral-ghost-v4';
   return m;
 })();
 
-// Kristal / şişe camı: yüksek clearcoat, IBL yansıma ve keskin Fresnel kenarı
+// Kristal / şişe camı
 export const GLASS = (() => {
   const m = new T.MeshPhysicalMaterial({
     vertexColors: true,
     transparent: true,
-    opacity: 0.42,
-    roughness: 0.05,
-    metalness: 0.05,
+    opacity: 0.38,
+    roughness: 0.06,
+    metalness: 0.04,
     clearcoat: 1.0,
-    clearcoatRoughness: 0.04,
-    reflectivity: 1.0,
-    envMapIntensity: 1.8,
+    clearcoatRoughness: 0.05,
+    reflectivity: 0.9,
+    envMapIntensity: 1.15,
     depthWrite: false,
   });
   m.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <opaque_fragment>', `
-        float glF = pow(max(0.0001, 1.0 - abs(dot(normalize(normal + vec3(1e-5)), normalize(vViewPosition + vec3(1e-5))))), 2.8);
-        outgoingLight += vec3(0.65, 0.92, 1.15) * glF * 0.95;
-        diffuseColor.a = clamp(diffuseColor.a + glF * 0.48, 0.2, 0.92);
+        float glF = pow(max(0.0001, 1.0 - abs(dot(normalize(normal + vec3(1e-5)), normalize(vViewPosition + vec3(1e-5))))), 3.0);
+        outgoingLight += vec3(0.32, 0.62, 0.85) * glF * 0.55;
+        diffuseColor.a = clamp(diffuseColor.a + glF * 0.45, 0.18, 0.88);
         #include <opaque_fragment>
       `
     );
   };
-  m.customProgramCacheKey = () => 'pb-crystal-glass-v3';
+  m.customProgramCacheKey = () => 'pb-crystal-glass-v4';
   return m;
 })();
 
-// Yanardöner deniz köpüğü (sabun köpüğü ince film gökkuşağı Fresnel + yumuşak SSS)
+// Deniz köpüğü: beyaz patlamadan doygun turkuaz-sedef gölgeli ve ince sabun gökkuşağı kenarlı
 export const FOAM_MAT = (() => {
   const m = new T.MeshPhysicalMaterial({
     vertexColors: true,
-    roughness: 0.16,
+    roughness: 0.24,
     metalness: 0.02,
-    clearcoat: 0.95,
-    clearcoatRoughness: 0.08,
-    envMapIntensity: 1.35,
+    clearcoat: 0.75,
+    clearcoatRoughness: 0.12,
+    envMapIntensity: 0.85,
   });
   m.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = MAT_UNIFORMS.uTime;
@@ -113,17 +112,15 @@ export const FOAM_MAT = (() => {
       '#include <opaque_fragment>', `
         vec3 fv = normalize(vViewPosition + vec3(1e-5));
         float fnd = clamp(dot(normalize(normal + vec3(1e-5)), fv), 0.0, 1.0);
-        float ffres = pow(max(0.0001, 1.0 - fnd), 2.6);
-        float phase = fnd * 3.8 + dot(vFoamP, vec3(2.2, 3.1, 1.7)) + uTime * 0.9;
+        float ffres = pow(max(0.0001, 1.0 - fnd), 2.8);
+        float phase = fnd * 3.4 + dot(vFoamP, vec3(2.2, 3.1, 1.7)) + uTime * 0.85;
         vec3 soap = 0.5 + 0.5 * cos(6.2831 * (phase * 0.35 + vec3(0.0, 0.33, 0.67)));
-        // Yumuşak deniz köpüğü alt-yüzey parıltısı + sabun gökkuşağı kenarı
-        outgoingLight += mix(vec3(0.18, 0.34, 0.44), soap * 0.65 + vec3(0.35, 0.52, 0.62), clamp(uUltra, 0.0, 1.0)) * ffres * 0.85;
-        outgoingLight += vec3(0.08, 0.14, 0.19) * (1.0 - ffres);
+        outgoingLight += mix(vec3(0.08, 0.20, 0.32), soap * 0.32 + vec3(0.14, 0.30, 0.42), clamp(uUltra, 0.0, 1.0)) * ffres * 0.62;
         #include <opaque_fragment>
       `
     );
   };
-  m.customProgramCacheKey = () => 'pb-irid-foam-v3';
+  m.customProgramCacheKey = () => 'pb-irid-foam-v4';
   return m;
 })();
 for (const m of [MAT, GLOW, GHOST, GLASS, FOAM_MAT]) m.userData._shared = true;
@@ -131,41 +128,37 @@ for (const m of [MAT, GLOW, GHOST, GLASS, FOAM_MAT]) m.userData._shared = true;
 export const { sin, cos, abs, PI: pi } = Math;
 export const tau = pi * 2;
 
-// Ortak renkler
+// Doygun, derin ortak renkler (pastel yok)
 export const K = {
-  ink: 0x1d1a2c, white: 0xfffdf6, skin: 0xf4b48c, skin2: 0xe89f78, red: 0xe23b32, navy: 0x203063,
-  blue: 0x2f6fd0, gold: 0xffc23a, brass: 0xb17435, steel: 0xa0a9b6, wood: 0x8a5a36, dark: 0x3a2a2a,
-  black: 0x24202a, cream: 0xffedcd, green: 0x4fae4a, teal: 0x1b8f99, pink: 0xff8fb1, orange: 0xff8a2a,
+  ink: 0x14101e, white: 0xebe6dc, skin: 0xdc9468, skin2: 0xc87a52, red: 0xc4241c, navy: 0x14224a,
+  blue: 0x1e56b8, gold: 0xdc9412, brass: 0x9c5e22, steel: 0x7e8896, wood: 0x6e4220, dark: 0x261a1a,
+  black: 0x1a1620, cream: 0xe2cba0, green: 0x28842a, teal: 0x10707c, pink: 0xc8346c, orange: 0xe05e12,
 };
 
-// Anatomik 3B Göz: derin göz çukuru halkası, parlak sklera, koyu limbal çerçeveli iris,
-// derin gözbebeği, çift ışık noktası ve ıslak kornea parıltısı (M.EYE). +Z yönüne bakar.
+// Anatomik gömülü 3B Göz: gövdeden taşan oyuncak boncuk gibi değil, göz yuvasına oturmuş,
+// üst-alt etli kapakla sarılı, koyu limbal halkalı ve ıslak kornealı (M.EYE).
 export function eye(s, x, y, z, r, { pupil = K.ink, iris = 0, look = [0, 0], lid = 0, angry = 0 } = {}) {
-  // Göz küresi (ıslak parlak kornea)
-  s.stud(K.white, x, y, z, r, r * 1.08, r * 0.82, { n: 20, m: 12, finish: 1, mat: M.EYE });
-  const px = x + look[0] * r * 0.34, py = y + look[1] * r * 0.34, pz = z + r * 0.67;
+  // Göz küresi gövdeye gömülü oturur (z yönünde hafif geri çekili)
+  const gz = z - r * 0.12;
+  s.stud(0xe8e2d6, x, y, gz, r * 0.96, r * 1.0, r * 0.72, { n: 20, m: 12, finish: 0.95, mat: M.EYE });
+  const px = x + look[0] * r * 0.3, py = y + look[1] * r * 0.3, pz = gz + r * 0.54;
   if (iris) {
-    // Koyu limbal iris dış halkası (derinlik verir)
-    s.stud(0x16121e, px, py, pz - r * 0.02, r * 0.68, r * 0.72, r * 0.24, { n: 16, m: 8, finish: 1, mat: M.EYE });
-    s.stud(iris, px, py, pz + r * 0.01, r * 0.60, r * 0.64, r * 0.25, { n: 16, m: 8, finish: 1, mat: M.EYE });
-    // İris alt parlak yansıma hilali
-    s.stud(0xfff4d0, px + r * 0.06, py - r * 0.14, pz + r * 0.14, r * 0.30, r * 0.16, r * 0.14, { n: 10, m: 6, finish: 1, mat: M.EYE });
+    s.stud(0x120e18, px, py, pz - r * 0.02, r * 0.64, r * 0.68, r * 0.22, { n: 16, m: 8, finish: 1, mat: M.EYE });
+    s.stud(iris, px, py, pz + r * 0.01, r * 0.56, r * 0.60, r * 0.23, { n: 16, m: 8, finish: 1, mat: M.EYE });
   }
-  s.stud(pupil, px, py, pz + r * 0.09, r * 0.40, r * 0.44, r * 0.22, { n: 16, m: 8, finish: 1, mat: M.EYE });
-  // Çift keskin kornea ışık yansıması (büyük üst sol + küçük alt sağ)
-  s.stud(K.white, px - r * 0.18, py + r * 0.22, pz + r * 0.23, r * 0.15, r * 0.15, r * 0.08, { n: 10, m: 6, finish: 1, mat: M.EYE });
-  s.stud(K.white, px + r * 0.15, py - r * 0.16, pz + r * 0.21, r * 0.07, r * 0.07, r * 0.05, { n: 8, m: 5, finish: 1, mat: M.EYE });
+  s.stud(pupil, px, py, pz + r * 0.08, r * 0.37, r * 0.41, r * 0.2, { n: 14, m: 8, finish: 1, mat: M.EYE });
+  // Tek keskin kornea parıltısı (patlamayan doğal ışık noktası)
+  s.stud(0xf6f4ee, px - r * 0.16, py + r * 0.18, pz + r * 0.19, r * 0.11, r * 0.11, r * 0.06, { n: 8, m: 5, finish: 1, mat: M.EYE });
   if (lid) {
     s.sweep(lid, [
-      [x - r * 0.92, y + r * 0.25, z + r * 0.22, r * 0.18],
-      [x, y + r * 0.98, z + r * 0.56, r * 0.24],
-      [x + r * 0.92, y + r * 0.25, z + r * 0.22, r * 0.18],
-    ], { n: 10, steps: 10, mat: M.SCALE });
+      [x - r * 0.95, y + r * 0.12, gz + r * 0.05, r * 0.26, r * 0.24],
+      [x, y + r * 0.92, gz + r * 0.46, r * 0.34, r * 0.28],
+      [x + r * 0.95, y + r * 0.12, gz + r * 0.05, r * 0.26, r * 0.24],
+    ], { n: 12, steps: 12, mat: M.SCALE });
   }
-  if (angry) s.line(K.ink, r * 0.15, [[x - angry * r * 0.92, y + r * 1.04, z + r * 0.62], [x + angry * r * 0.72, y + r * 1.36, z + r * 0.52]]);
+  if (angry) s.line(K.ink, r * 0.13, [[x - angry * r * 0.9, y + r * 0.95, gz + r * 0.52], [x + angry * r * 0.72, y + r * 1.24, gz + r * 0.42]]);
 }
 
-// Yuvarlatılmış kutu (platformlar, sahne)
 export function rbox(w, h, d, r = 0.06, seg = 1) {
   const g = new T.BoxGeometry(w, h, d, seg + 2, seg + 2, seg + 2);
   const p = g.attributes.position, v = new T.Vector3(), c = new T.Vector3();
@@ -181,7 +174,6 @@ export function rbox(w, h, d, r = 0.06, seg = 1) {
   return g;
 }
 
-// Basit geometri birleştirici (sahne, platform): renk + parlaklık (uv.x) + doku (uv.y) + PBR malzeme türü (aMat)
 export class Merge {
   list = [];
   m = new T.Matrix4();
@@ -227,7 +219,6 @@ function indexed(g) {
   return g;
 }
 
-// Eklemli model kurucu. part(ad, eklem[x,y,z], ebeveyn, kurucu(s), glow, ghost, defMat).
 export class Rig {
   constructor(name, defMat = M.SCALE) {
     this.root = new T.Group();
@@ -267,7 +258,6 @@ export class Rig {
   }
 }
 
-// Şablonu kopyala: geometri ve malzemeler paylaşılır
 export function cloneRig(tpl) {
   const root = tpl.root.clone(true);
   const bones = { root };
@@ -276,7 +266,6 @@ export function cloneRig(tpl) {
   return { root, bones, info: tpl.info };
 }
 
-// Profil boyunca gövde: prof = [[t, genişlik oranı], ...] (t 0..1 aşağıdan yukarı)
 export function profAt(prof, t) {
   for (let i = 1; i < prof.length; i++) if (t <= prof[i][0]) {
     const [a, wa] = prof[i - 1], [b, wb] = prof[i], u = (t - a) / (b - a || 1);
@@ -284,13 +273,11 @@ export function profAt(prof, t) {
   }
   return prof[prof.length - 1][1];
 }
-// Tek renk gövde (yüksek poligonlu pürüzsüz profil)
-export function body(s, col, y0, h, rw, rd, prof, { z = 0, x = 0, n = 34, steps = 14, shape = 1, warp, finish, grain, mat = null, scale = 1 } = {}) {
+export function body(s, col, y0, h, rw, rd, prof, { z = 0, x = 0, n = 36, steps = 16, shape = 1, warp, finish, grain, mat = null, scale = 1, paint = null } = {}) {
   const rows = [];
   for (let i = 0; i <= steps; i++) { const t = i / steps, k = Math.max(0.001, profAt(prof, t)); rows.push([y0 + h * t, rw * k, rd * k, z, x]); }
-  s.loft(col, rows, { n, steps: steps * 2, shape, warp, finish, grain, mat, scale });
+  s.loft(col, rows, { n, steps: steps * 2, shape, warp, finish, grain, mat, scale, paint });
 }
-// Çizgili/kuşaklı gövde: renkler bantlara bölünür, yüzey kesintisiz
 export function bands(s, cols, y0, h, rw, rd, prof, { z = 0, cuts, n = 32, shape = 1, mat = null } = {}) {
   const k = cols.length, edges = cuts || Array.from({ length: k + 1 }, (_, i) => i / k);
   for (let b = 0; b < k; b++) {
@@ -299,8 +286,7 @@ export function bands(s, cols, y0, h, rw, rd, prof, { z = 0, cuts, n = 32, shape
     s.loft(cols[b], rows, { n, steps: 6, shape, mat });
   }
 }
-// Uzuv: noktalar [x,y,z,r]
 export function limb(s, col, pts, opts = {}) {
-  s.sweep(col, pts.map(([x, y, z, r, d]) => [x, y, z, r, d ?? r]), { n: 14, steps: Math.max(8, pts.length * 4), ...opts });
+  s.sweep(col, pts.map(([x, y, z, r, d]) => [x, y, z, r, d ?? r]), { n: 16, steps: Math.max(10, pts.length * 4), ...opts });
 }
 export const ROUND = [[0, 0.02], [0.08, 0.6], [0.3, 0.95], [0.55, 1], [0.8, 0.85], [0.95, 0.45], [1, 0.02]];

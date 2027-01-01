@@ -1,5 +1,5 @@
 // Popeye Brows — tek ayar kaynağı. Oyun değerleri OYUN.md ile aynı tutulur.
-export const SURUM = 'v0.03';
+export const SURUM = 'v0.04';
 
 // Arena: 16 sütun, satır 0 zemin (üstü y=1). Tasarlanan 12 satır r=12..1.
 export const C = {

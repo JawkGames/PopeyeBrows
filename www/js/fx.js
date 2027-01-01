@@ -133,9 +133,9 @@ export class FX {
         this.m.compose(this.v.set(p.x, p.y, p.z), this.q4, this.s.set(s, s, s));
         mesh.setMatrixAt(n, this.m);
         this.c.copy(p.col);
-        // HDR parıltı (glow > 1.0 -> seçici Bloom!)
-        if (key === 'glow') this.c.multiplyScalar(1.9 * (1 - u * 0.72));
-        else if (key === 'soft') this.c.multiplyScalar(1 - u * 0.25);
+        // Kontrollü HDR parıltı (canlı doygun renkli, beyaz patlamasız)
+        if (key === 'glow') this.c.multiplyScalar(1.32 * (1 - u * 0.72));
+        else if (key === 'soft') this.c.multiplyScalar(0.88 * (1 - u * 0.25));
         mesh.setColorAt(n, this.c);
         n++;
       }
@@ -162,7 +162,7 @@ export class FX {
       }
       this.m.compose(this.v.set(r.x, r.y, r.z), this.q4, this.s.set(sc, sc, sc));
       rMesh.setMatrixAt(rn, this.m);
-      this.c.copy(r.col).multiplyScalar(2.2 * (1 - u));
+      this.c.copy(r.col).multiplyScalar(1.38 * (1 - u));
       rMesh.setColorAt(rn, this.c);
       rn++;
     }

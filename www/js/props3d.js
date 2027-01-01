@@ -7,30 +7,30 @@ const cache = new Map();
 const once = (k, f) => (cache.has(k) ? cache.get(k) : (cache.set(k, f()), cache.get(k)));
 const geoOf = (fn, defMat = M.CLOTH) => { const s = new Sculpt(); s.mat = defMat; fn(s); return s.geo(); };
 
-// Köpük topu: yoğun çok ölçekli organik deniz köpüğü kabarcık kümesi (FOAM_MAT ile yanardöner)
+// Köpük topu: beyaz patlamayan sedef-turkuaz gölgeli bütünleşik deniz köpüğü kümesi
 export const foamGeo = () => once('foam', () => geoOf((s) => {
-  s.stud(0xf4fcff, 0, 0, 0, 1, 1, 1, { n: 34, m: 22, finish: 0.9, mat: M.EYE });
+  s.stud(0xc6e2f0, 0, 0, 0, 1.0, 1.0, 1.0, { n: 34, m: 22, finish: 0.85, mat: M.EYE });
   const rnd = mul(11);
-  for (let i = 0; i < 36; i++) {
-    const a = i * 2.39996, y = 1 - (i + 0.5) / 18, rr = Math.sqrt(Math.max(0, 1 - y * y));
-    const r = 0.14 + rnd() * 0.19, col = rnd() < 0.32 ? 0xd4f2ff : rnd() < 0.65 ? 0xffffff : 0xeaf8ff;
-    s.stud(col, cos(a) * rr * 0.92, y * 0.92, sin(a) * rr * 0.92, r, r, r, { n: 14, m: 10, finish: 0.95, mat: M.EYE });
+  for (let i = 0; i < 32; i++) {
+    const a = i * 2.39996, y = 1 - (i + 0.5) / 16, rr = Math.sqrt(Math.max(0, 1 - y * y));
+    const r = 0.22 + rnd() * 0.18, col = rnd() < 0.35 ? 0x9ac8e2 : rnd() < 0.7 ? 0xd6ebf6 : 0xb4d8ec;
+    s.stud(col, cos(a) * rr * 0.84, y * 0.84, sin(a) * rr * 0.84, r, r, r, { n: 14, m: 10, finish: 0.88, mat: M.EYE });
   }
 }, M.EYE));
 
 // Düşmanın üzerini kısmen saran köpük (alttan yukarı büyür)
 export const foamCapGeo = () => once('foamCap', () => geoOf((s) => {
   const rnd = mul(5);
-  for (let i = 0; i < 22; i++) {
-    const a = (i / 22) * tau + rnd(), r = 0.2 + rnd() * 0.14;
-    s.stud(i % 3 ? 0xffffff : 0xdcf4ff, cos(a) * 0.38, 0.1 + rnd() * 0.26, sin(a) * 0.32, r, r * 0.92, r, { n: 14, m: 10, finish: 0.9, mat: M.EYE });
+  for (let i = 0; i < 20; i++) {
+    const a = (i / 20) * tau + rnd(), r = 0.22 + rnd() * 0.13;
+    s.stud(i % 3 ? 0xcce6f4 : 0x9ac8e2, cos(a) * 0.36, 0.1 + rnd() * 0.24, sin(a) * 0.30, r, r * 0.90, r, { n: 14, m: 10, finish: 0.88, mat: M.EYE });
   }
-  s.stud(0xf2fcff, 0, 0.2, 0, 0.46, 0.31, 0.41, { n: 22, m: 12, finish: 0.9, mat: M.EYE });
+  s.stud(0xb8dcf0, 0, 0.2, 0, 0.48, 0.32, 0.42, { n: 22, m: 12, finish: 0.85, mat: M.EYE });
 }, M.EYE));
 function mul(seed) { let a = seed; return () => { a = (a * 16807) % 2147483647; return (a - 1) / 2147483646; }; }
 
-// Yanardöner sabun köpüğü / su kabarcığı gölgelendiricisi (atış ve Taş Devler kabarcığı için)
-function soapBubbleMat(opacity = 0.52, rimBoost = 1.65) {
+// Yanardöner sabun köpüğü / su kabarcığı gölgelendiricisi (patlamasız doygun gökkuşağı filmi)
+function soapBubbleMat(opacity = 0.52, rimBoost = 1.08) {
   return new T.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -65,28 +65,26 @@ function soapBubbleMat(opacity = 0.52, rimBoost = 1.65) {
         vec3 N = normalize(vN + vec3(1e-5));
         vec3 V = normalize(vV + vec3(1e-5));
         float ndv = clamp(dot(N, V), 0.0, 1.0);
-        float fres = pow(max(0.0001, 1.0 - ndv), 2.4);
-        // İnce film gökkuşağı girişimi
+        float fres = pow(max(0.0001, 1.0 - ndv), 2.5);
         float film = ndv * 3.4 + sin(vP.x * 5.0 + uTime * 2.2) * 0.4 + cos(vP.y * 6.0 - uTime * 1.7) * 0.35;
-        vec3 irid = 0.52 + 0.48 * cos(6.2831 * (film * 0.45 + vec3(0.0, 0.33, 0.67)));
-        // Çift ayna parıltı noktası
+        vec3 irid = 0.50 + 0.48 * cos(6.2831 * (film * 0.45 + vec3(0.0, 0.33, 0.67)));
         vec3 R = reflect(-V, N);
-        float spec1 = pow(max(0.0001, dot(R, normalize(vec3(-0.45, 0.72, 0.52)))), 48.0);
-        float spec2 = pow(max(0.0001, dot(R, normalize(vec3(0.55, -0.35, 0.75)))), 28.0);
-        vec3 base = mix(vec3(0.75, 0.94, 1.0), irid * 0.85 + vec3(0.35, 0.62, 0.78), clamp(uUltra, 0.0, 1.0));
-        vec3 col = base * (0.55 + fres * uRim) + vec3(1.8, 1.95, 2.1) * (spec1 * 1.4 + spec2 * 0.55);
-        float a = clamp(uOpacity * 0.35 + fres * 0.78 + spec1 * 0.65, 0.14, 0.95);
+        float spec1 = pow(max(0.0001, dot(R, normalize(vec3(-0.45, 0.72, 0.52)))), 56.0);
+        float spec2 = pow(max(0.0001, dot(R, normalize(vec3(0.55, -0.35, 0.75)))), 32.0);
+        vec3 base = mix(vec3(0.38, 0.74, 0.92), irid * 0.68 + vec3(0.18, 0.48, 0.68), clamp(uUltra, 0.0, 1.0));
+        vec3 col = base * (0.45 + fres * uRim) + vec3(0.95, 1.10, 1.25) * (spec1 * 0.78 + spec2 * 0.30);
+        float a = clamp(uOpacity * 0.35 + fres * 0.74 + spec1 * 0.52, 0.14, 0.92);
         gl_FragColor = vec4(col, a);
       }
     `,
   });
 }
 
-// Atış: yanardöner çoklu sabun köpüğü kümesi + parlak HDR çekirdek
+// Atış: yanardöner çoklu sabun köpüğü kümesi + kontrollü çekirdek parıltısı
 export function shotMesh() {
   const g = new T.Group();
   const geo = once('bub', () => new T.SphereGeometry(1, 20, 14));
-  const mat = once('bubMat', () => soapBubbleMat(0.78, 1.85));
+  const mat = once('bubMat', () => soapBubbleMat(0.76, 1.15));
   [[0, 0, 0, 1.05], [-0.72, 0.36, 0.12, 0.66], [-0.56, -0.42, -0.1, 0.54], [0.42, -0.35, 0.25, 0.42]].forEach(([x, y, z, r]) => {
     const m = new T.Mesh(geo, mat);
     m.position.set(x * 0.26, y * 0.26, z * 0.26);
@@ -95,13 +93,13 @@ export function shotMesh() {
   });
   const hl = new T.Mesh(geo, GLOWW());
   hl.position.set(0.05, 0.08, 0.18);
-  hl.scale.setScalar(0.075);
+  hl.scale.setScalar(0.072);
   g.add(hl);
   return g;
 }
-const GLOWW = () => once('glowW', () => new T.MeshBasicMaterial({ color: new T.Color(1.4, 1.6, 1.8), toneMapped: false }));
+const GLOWW = () => once('glowW', () => new T.MeshBasicMaterial({ color: new T.Color(0.92, 1.12, 1.24), toneMapped: false }));
 
-// Ispanak süper güç aurası: dönen 3B zümrüt enerji girdabı + Fresnel güç kalkanı
+// Ispanak süper güç aurası: derin zümrüt enerji girdabı (beyazlaşmadan canlı yeşil!)
 export function spinachAuraMesh() {
   const g = new T.Group();
   const shellGeo = new T.SphereGeometry(1.05, 28, 20);
@@ -131,12 +129,12 @@ export function spinachAuraMesh() {
       varying vec3 vP;
       void main() {
         float ndv = abs(dot(normalize(vN + vec3(1e-5)), normalize(vV + vec3(1e-5))));
-        float fres = pow(max(0.0001, 1.0 - ndv), 2.3);
+        float fres = pow(max(0.0001, 1.0 - ndv), 2.5);
         float ang = atan(vP.z, vP.x);
         float swirl = sin(ang * 4.0 + vP.y * 7.0 - uTime * 8.5) * 0.5 + 0.5;
         float bands = pow(max(0.0001, swirl), 2.5);
-        vec3 col = mix(vec3(0.2, 1.35, 0.45), vec3(1.1, 2.2, 0.7), bands) * (0.45 + fres * 1.6) * uPower;
-        float alpha = clamp((fres * 0.65 + bands * 0.25) * uPower, 0.0, 0.85);
+        vec3 col = mix(vec3(0.08, 0.88, 0.24), vec3(0.55, 1.45, 0.35), bands) * (0.35 + fres * 0.95) * uPower;
+        float alpha = clamp((fres * 0.58 + bands * 0.20) * uPower, 0.0, 0.78);
         gl_FragColor = vec4(col, alpha);
       }
     `,
@@ -144,7 +142,6 @@ export function spinachAuraMesh() {
   const shell = new T.Mesh(shellGeo, shellMat);
   shell.name = 'shell';
   g.add(shell);
-  // Zemin etrafında dönen enerji halkası
   const ringGeo = new T.RingGeometry(0.65, 1.25, 36);
   ringGeo.rotateX(-pi / 2);
   const ringMat = new T.ShaderMaterial({
@@ -159,7 +156,7 @@ export function spinachAuraMesh() {
         float a = atan(p.y, p.x);
         float ring = smoothstep(0.55, 0.74, r) * (1.0 - smoothstep(0.84, 1.0, r));
         float wave = 0.55 + 0.45 * sin(a * 6.0 - uTime * 9.0);
-        gl_FragColor = vec4(vec3(0.45, 2.0, 0.65) * ring * wave * uPower, ring * wave * 0.75 * uPower);
+        gl_FragColor = vec4(vec3(0.22, 1.32, 0.38) * ring * wave * uPower, ring * wave * 0.68 * uPower);
       }
     `,
   });
@@ -171,51 +168,50 @@ export function spinachAuraMesh() {
   return g;
 }
 
-// ───────── Eşyalar ─────────
+// ───────── Eşyalar (doygun renkli) ─────────
 const ITEM_BUILD = {
   balik: (s) => {
-    body(s, 0xff8a36, -0.32, 0.64, 0.175, 0.125, [[0, 0.03], [0.15, 0.72], [0.5, 1], [0.85, 0.62], [1, 0.05]], { steps: 10, finish: 0.45, mat: M.SCALE });
-    limb(s, 0xff6826, [[0, -0.32, 0, 0.032, 0.02], [0, -0.5, 0, 0.22, 0.02]], { mat: M.FIN });
+    body(s, 0xdc5a18, -0.32, 0.64, 0.175, 0.125, [[0, 0.03], [0.15, 0.72], [0.5, 1], [0.85, 0.62], [1, 0.05]], { steps: 10, finish: 0.45, mat: M.SCALE });
+    limb(s, 0xb83e10, [[0, -0.32, 0, 0.032, 0.02], [0, -0.5, 0, 0.22, 0.02]], { mat: M.FIN });
     s.stud(K.white, 0.072, 0.15, 0.085, 0.044, 0.044, 0.032, { finish: 1, mat: M.EYE });
     s.stud(K.ink, 0.082, 0.15, 0.108, 0.022, 0.022, 0.016, { finish: 1, mat: M.EYE });
-    for (let i = 0; i < 4; i++) s.line(0xffd4a4, 0.013, [[-0.135, -0.14 + i * 0.1, 0.105], [0.135, -0.14 + i * 0.1, 0.105]], { mat: M.SCALE });
+    for (let i = 0; i < 4; i++) s.line(0xe2a864, 0.013, [[-0.135, -0.14 + i * 0.1, 0.105], [0.135, -0.14 + i * 0.1, 0.105]], { mat: M.SCALE });
   },
   burger: (s) => {
-    body(s, 0xd98a38, -0.2, 0.14, 0.285, 0.285, [[0, 0.95], [1, 1]], { steps: 3, mat: M.WOOD });
-    body(s, 0x542616, -0.08, 0.1, 0.305, 0.305, [[0, 1], [1, 1]], { steps: 3, mat: M.STONE });
-    body(s, 0xffcc24, 0.01, 0.032, 0.315, 0.315, [[0, 1], [1, 1]], { steps: 2, shape: 0.62, finish: 0.65, mat: M.EYE });
-    body(s, 0xe83830, 0.02, 0.035, 0.295, 0.295, [[0, 1], [1, 1]], { steps: 2, finish: 0.6, mat: M.EYE });
-    body(s, 0x54c636, 0.04, 0.042, 0.335, 0.335, [[0, 1], [1, 0.9]], { steps: 2, mat: M.FIN, warp: (p, a) => [p[0], p[1] + sin(a * 10) * 0.024, p[2], p[3]] });
-    body(s, 0xec9e46, 0.07, 0.24, 0.295, 0.295, [[0, 1], [0.5, 0.93], [1, 0.03]], { steps: 7, finish: 0.35, mat: M.SKIN });
-    for (let i = 0; i < 8; i++) s.stud(0xfff4cc, cos(i * 0.82) * 0.16, 0.245 + (i % 2) * 0.032, sin(i * 0.82) * 0.16 + 0.04, 0.022, 0.013, 0.014, { finish: 0.6, mat: M.EYE });
+    body(s, 0xb86820, -0.2, 0.14, 0.285, 0.285, [[0, 0.95], [1, 1]], { steps: 3, mat: M.WOOD });
+    body(s, 0x481c0e, -0.08, 0.1, 0.305, 0.305, [[0, 1], [1, 1]], { steps: 3, mat: M.STONE });
+    body(s, 0xe8a410, 0.01, 0.032, 0.315, 0.315, [[0, 1], [1, 1]], { steps: 2, shape: 0.62, finish: 0.65, mat: M.EYE });
+    body(s, 0xc8241c, 0.02, 0.035, 0.295, 0.295, [[0, 1], [1, 1]], { steps: 2, finish: 0.6, mat: M.EYE });
+    body(s, 0x369c20, 0.04, 0.042, 0.335, 0.335, [[0, 1], [1, 0.9]], { steps: 2, mat: M.FIN, warp: (p, a) => [p[0], p[1] + sin(a * 10) * 0.024, p[2], p[3]] });
+    body(s, 0xc87a2c, 0.07, 0.24, 0.295, 0.295, [[0, 1], [0.5, 0.93], [1, 0.03]], { steps: 7, finish: 0.35, mat: M.SKIN });
+    for (let i = 0; i < 8; i++) s.stud(0xe8d094, cos(i * 0.82) * 0.16, 0.245 + (i % 2) * 0.032, sin(i * 0.82) * 0.16 + 0.04, 0.022, 0.013, 0.014, { finish: 0.6, mat: M.EYE });
   },
   dondurma: (s) => {
-    body(s, 0xd89e56, -0.36, 0.41, 0.155, 0.155, [[0, 0.03], [1, 1]], { steps: 6, mat: M.WOOD });
-    s.stud(0xffb4d2, 0, 0.1, 0, 0.18, 0.155, 0.18, { finish: 0.35, mat: M.SKIN });
-    s.stud(0xfff4d8, 0, 0.285, 0, 0.145, 0.135, 0.145, { finish: 0.35, mat: M.SKIN });
-    s.stud(0xe62034, 0.03, 0.44, 0.03, 0.056, 0.056, 0.056, { finish: 1, mat: M.EYE });
-    limb(s, 0x3a6a24, [[0.03, 0.48, 0.03, 0.009], [0.08, 0.56, 0.04, 0.007]], { mat: M.WOOD });
+    body(s, 0xb47430, -0.36, 0.41, 0.155, 0.155, [[0, 0.03], [1, 1]], { steps: 6, mat: M.WOOD });
+    s.stud(0xc82c64, 0, 0.1, 0, 0.18, 0.155, 0.18, { finish: 0.35, mat: M.SKIN });
+    s.stud(0xe2c484, 0, 0.285, 0, 0.145, 0.135, 0.145, { finish: 0.35, mat: M.SKIN });
+    s.stud(0xc81424, 0.03, 0.44, 0.03, 0.056, 0.056, 0.056, { finish: 1, mat: M.EYE });
+    limb(s, 0x2c561a, [[0.03, 0.48, 0.03, 0.009], [0.08, 0.56, 0.04, 0.007]], { mat: M.WOOD });
   },
   yildiz: (s) => {
     for (let i = 0; i < 5; i++) {
       const a = (i / 5) * tau + pi / 2;
-      limb(s, 0xff7a36, [[0, 0, 0, 0.105, 0.062], [cos(a) * 0.33, sin(a) * 0.33, 0, 0.022, 0.02]], { mat: M.STONE });
-      for (let j = 1; j <= 3; j++) s.stud(0xffcc88, cos(a) * 0.08 * j, sin(a) * 0.08 * j, 0.045, 0.02, 0.02, 0.015, { finish: 0.7, mat: M.EYE });
+      limb(s, 0xd85216, [[0, 0, 0, 0.105, 0.062], [cos(a) * 0.33, sin(a) * 0.33, 0, 0.022, 0.02]], { mat: M.STONE });
+      for (let j = 1; j <= 3; j++) s.stud(0xeaa048, cos(a) * 0.08 * j, sin(a) * 0.08 * j, 0.045, 0.02, 0.02, 0.015, { finish: 0.7, mat: M.EYE });
     }
-    s.stud(0xff9e5c, 0, 0, 0, 0.125, 0.125, 0.075, { mat: M.STONE });
+    s.stud(0xe07024, 0, 0, 0, 0.125, 0.125, 0.075, { mat: M.STONE });
     for (const sd of [-1, 1]) s.stud(K.ink, sd * 0.042, 0.03, 0.074, 0.02, 0.024, 0.012, { finish: 1, mat: M.EYE });
   },
   altin: (s) => {
     s.loft(K.gold, [[-0.045, 0.001, 0.001], [-0.045, 0.27, 0.27], [0.045, 0.27, 0.27], [0.045, 0.001, 0.001]], { n: 28, finish: 1, mat: M.METAL });
-    s.oval(0xffe678, 0.024, 0, 0, 0.05, 0.18, 0.18, { finish: 1, mat: M.METAL });
-    s.oval(0xffe678, 0.024, 0, 0, -0.05, 0.18, 0.18, { finish: 1, mat: M.METAL });
+    s.oval(0xeab838, 0.024, 0, 0, 0.05, 0.18, 0.18, { finish: 1, mat: M.METAL });
+    s.oval(0xeab838, 0.024, 0, 0, -0.05, 0.18, 0.18, { finish: 1, mat: M.METAL });
   },
   ispanak: (s) => {
-    // Fırçalanmış çelik kenarlı, parlak emaye etiketli gerçek konserve kutusu
-    body(s, 0x269e38, -0.3, 0.6, 0.225, 0.225, [[0, 1], [1, 1]], { steps: 4, finish: 0.7, mat: M.METAL });
-    body(s, 0xf6f8fa, -0.14, 0.28, 0.232, 0.232, [[0, 1], [1, 1]], { steps: 2, finish: 0.5, mat: M.EYE });
-    s.stud(0x28c644, 0, 0.0, 0.236, 0.098, 0.11, 0.032, { mat: M.FIN });
-    s.line(0x186624, 0.013, [[0, -0.085, 0.258], [0, 0.085, 0.258]]);
+    body(s, 0x1a7e28, -0.3, 0.6, 0.225, 0.225, [[0, 1], [1, 1]], { steps: 4, finish: 0.7, mat: M.METAL });
+    body(s, 0xdcd6c8, -0.14, 0.28, 0.232, 0.232, [[0, 1], [1, 1]], { steps: 2, finish: 0.5, mat: M.EYE });
+    s.stud(0x1ea434, 0, 0.0, 0.236, 0.098, 0.11, 0.032, { mat: M.FIN });
+    s.line(0x104c18, 0.013, [[0, -0.085, 0.258], [0, 0.085, 0.258]]);
     body(s, K.steel, 0.3, 0.048, 0.234, 0.234, [[0, 1], [0.7, 1.04], [1, 0.02]], { steps: 2, finish: 1, mat: M.METAL });
     body(s, K.steel, -0.348, 0.048, 0.234, 0.234, [[0, 0.02], [0.3, 1.04], [1, 1]], { steps: 2, finish: 1, mat: M.METAL });
   },
@@ -224,12 +220,12 @@ const ITEM_BUILD = {
 function pearlClam() {
   const g = new T.Group();
   const geo = once('item_inci_shell', () => geoOf((s) => {
-    body(s, 0xf2a4c4, -0.15, 0.12, 0.31, 0.27, [[0, 0.6], [0.5, 1], [1, 0.9]], { steps: 4, shape: 0.9, mat: M.STONE });
-    body(s, 0xf8bed8, -0.04, 0.29, 0.31, 0.27, [[0, 1], [0.6, 0.82], [1, 0.05]], { z: -0.12, steps: 6, mat: M.STONE });
-    s.stud(0xfff0f8, 0, 0.04, 0.06, 0.125, 0.125, 0.125, { finish: 1, mat: M.EYE });
+    body(s, 0xb03c68, -0.15, 0.12, 0.31, 0.27, [[0, 0.6], [0.5, 1], [1, 0.9]], { steps: 4, shape: 0.9, mat: M.STONE });
+    body(s, 0xc85680, -0.04, 0.29, 0.31, 0.27, [[0, 1], [0.6, 0.82], [1, 0.05]], { z: -0.12, steps: 6, mat: M.STONE });
+    s.stud(0xd4e2ec, 0, 0.04, 0.06, 0.125, 0.125, 0.125, { finish: 1, mat: M.EYE });
   }, M.STONE));
   const m = new T.Mesh(geo, MAT); m.castShadow = true; m.receiveShadow = true;
-  const glow = new T.Mesh(once('inciGlow', () => new T.SphereGeometry(0.11, 16, 12)), once('inciGlowMat', () => new T.MeshBasicMaterial({ color: new T.Color(1.25, 1.18, 1.35), transparent: true, opacity: 0.45, blending: T.AdditiveBlending, depthWrite: false, toneMapped: false })));
+  const glow = new T.Mesh(once('inciGlow', () => new T.SphereGeometry(0.11, 16, 12)), once('inciGlowMat', () => new T.MeshBasicMaterial({ color: new T.Color(0.88, 0.92, 1.08), transparent: true, opacity: 0.35, blending: T.AdditiveBlending, depthWrite: false, toneMapped: false })));
   glow.position.set(0, 0.04, 0.06);
   g.add(m, glow);
   return g;
@@ -238,7 +234,7 @@ function pearlClam() {
 function bottle(color) {
   const g = new T.Group();
   const glassGeo = once('botGlass', () => geoOf((s) => {
-    body(s, 0xdcf8ff, -0.31, 0.64, 0.21, 0.21, [[0, 0.8], [0.1, 1], [0.5, 1], [0.7, 0.46], [0.92, 0.36], [1, 0.44]], { steps: 10, finish: 1, mat: M.EYE });
+    body(s, 0x8cc8dc, -0.31, 0.64, 0.21, 0.21, [[0, 0.8], [0.1, 1], [0.5, 1], [0.7, 0.46], [0.92, 0.36], [1, 0.44]], { steps: 10, finish: 1, mat: M.EYE });
   }, M.EYE));
   const gm = new T.Mesh(glassGeo, GLASS);
   const liqGeo = once('botLiq_' + color, () => geoOf((s) => {
@@ -246,12 +242,12 @@ function bottle(color) {
   }));
   const lm = new T.Mesh(liqGeo, GLOW);
   const corkGeo = once('botCork', () => geoOf((s) => {
-    body(s, 0xa87a48, 0.29, 0.15, 0.078, 0.078, [[0, 1], [1, 1.12]], { steps: 3, mat: M.WOOD });
+    body(s, 0x865a2c, 0.29, 0.15, 0.078, 0.078, [[0, 1], [1, 1.12]], { steps: 3, mat: M.WOOD });
     s.oval(K.gold, 0.018, 0, 0.28, 0, 0.095, 0.095, { finish: 1, mat: M.METAL });
   }, M.WOOD));
   const cm = new T.Mesh(corkGeo, MAT);
-  const halo = new T.Mesh(sphere(), glowMat(color, 0.26));
-  halo.scale.setScalar(0.36);
+  const halo = new T.Mesh(sphere(), glowMat(color, 0.20));
+  halo.scale.setScalar(0.34);
   halo.position.y = -0.06;
   g.add(lm, cm, gm, halo);
   return g;
@@ -328,41 +324,41 @@ export function itemMesh(k, letter) {
 // ───────── Düşman mermileri ─────────
 const PROJ_BUILD = {
   star: (s) => {
-    for (let i = 0; i < 5; i++) { const a = (i / 5) * tau + pi / 2; limb(s, 0xff8a3a, [[0, 0, 0, 0.095, 0.042], [cos(a) * 0.25, sin(a) * 0.25, 0, 0.022, 0.015]], { mat: M.STONE }); }
-    s.stud(0xffc07a, 0, 0, 0.02, 0.085, 0.085, 0.052, { mat: M.STONE });
-    for (let i = 0; i < 10; i++) { const a = (i / 10) * tau; s.stud(0xfff0d0, cos(a) * 0.125, sin(a) * 0.125, 0.042, 0.017, 0.017, 0.012, { finish: 0.8, mat: M.EYE }); }
+    for (let i = 0; i < 5; i++) { const a = (i / 5) * tau + pi / 2; limb(s, 0xd85216, [[0, 0, 0, 0.095, 0.042], [cos(a) * 0.25, sin(a) * 0.25, 0, 0.022, 0.015]], { mat: M.STONE }); }
+    s.stud(0xe48828, 0, 0, 0.02, 0.085, 0.085, 0.052, { mat: M.STONE });
+    for (let i = 0; i < 10; i++) { const a = (i / 10) * tau; s.stud(0xe8cba0, cos(a) * 0.125, sin(a) * 0.125, 0.042, 0.017, 0.017, 0.012, { finish: 0.8, mat: M.EYE }); }
   },
   ice: (s) => {
-    for (let i = 0; i < 6; i++) s.stud(i % 2 ? 0xc2f0ff : 0xe4faff, cos(i * 1.15) * 0.11, sin(i * 2.1) * 0.11, sin(i) * 0.08, 0.17, 0.135, 0.135, { n: 7, m: 4, finish: 1, mat: M.ICE });
+    for (let i = 0; i < 6; i++) s.stud(i % 2 ? 0x48a8e0 : 0x7cccf2, cos(i * 1.15) * 0.11, sin(i * 2.1) * 0.11, sin(i) * 0.08, 0.17, 0.135, 0.135, { n: 7, m: 4, finish: 0.95, mat: M.ICE });
   },
   bone: (s) => {
-    limb(s, 0xf2ebd4, [[-0.31, 0, 0, 0.054], [0.31, 0, 0, 0.054]], { mat: M.STONE });
-    for (const x of [-0.33, 0.33]) for (const y of [-0.062, 0.062]) s.stud(0xf2ebd4, x, y, 0, 0.074, 0.074, 0.074, { mat: M.STONE });
+    limb(s, 0xcab892, [[-0.31, 0, 0, 0.054], [0.31, 0, 0, 0.054]], { mat: M.STONE });
+    for (const x of [-0.33, 0.33]) for (const y of [-0.062, 0.062]) s.stud(0xcab892, x, y, 0, 0.074, 0.074, 0.074, { mat: M.STONE });
   },
   egg: (s) => {
-    body(s, 0xfff6e4, -0.3, 0.63, 0.245, 0.245, [[0, 0.03], [0.15, 0.76], [0.45, 1], [0.8, 0.81], [1, 0.03]], { steps: 10, finish: 0.6, mat: M.EYE });
-    for (let i = 0; i < 10; i++) s.stud(0x8c9ac4, cos(i * 2.3) * 0.205, -0.16 + (i % 4) * 0.1, sin(i * 2.3) * 0.205, 0.044, 0.044, 0.022, { mat: M.STONE });
+    body(s, 0xd8c6a4, -0.3, 0.63, 0.245, 0.245, [[0, 0.03], [0.15, 0.76], [0.45, 1], [0.8, 0.81], [1, 0.03]], { steps: 10, finish: 0.55, mat: M.STONE });
+    for (let i = 0; i < 10; i++) s.stud(0x52608e, cos(i * 2.3) * 0.205, -0.16 + (i % 4) * 0.1, sin(i * 2.3) * 0.205, 0.044, 0.044, 0.018, { mat: M.STONE });
   },
   pbomb: (s) => {
-    s.stud(0x363a48, 0, 0, 0, 0.325, 0.315, 0.315, { n: 24, m: 16, finish: 0.88, mat: M.METAL });
-    for (let i = 0; i < 14; i++) { const a = i * 2.39996, y = 1 - (i + 0.5) / 7, rr = Math.sqrt(Math.max(0, 1 - y * y)); s.stud(0x70788c, cos(a) * rr * 0.31, y * 0.31, sin(a) * rr * 0.31, 0.052, 0.052, 0.052, { finish: 0.95, mat: M.METAL }); }
+    s.stud(0x282c38, 0, 0, 0, 0.325, 0.315, 0.315, { n: 24, m: 16, finish: 0.88, mat: M.METAL });
+    for (let i = 0; i < 14; i++) { const a = i * 2.39996, y = 1 - (i + 0.5) / 7, rr = Math.sqrt(Math.max(0, 1 - y * y)); s.stud(0x525a6e, cos(a) * rr * 0.31, y * 0.31, sin(a) * rr * 0.31, 0.052, 0.052, 0.052, { finish: 0.95, mat: M.METAL }); }
     body(s, K.brass, 0.26, 0.08, 0.08, 0.08, [[0, 1], [1, 0.9]], { steps: 2, finish: 1, mat: M.METAL });
-    limb(s, 0xc9a26b, [[0, 0.32, 0, 0.022], [0.04, 0.42, 0, 0.016]], { mat: M.CLOTH });
+    limb(s, 0x9c7644, [[0, 0.32, 0, 0.022], [0.04, 0.42, 0, 0.016]], { mat: M.CLOTH });
   },
   urchin: (s) => {
-    s.stud(0x462458, 0, 0, 0, 0.225, 0.225, 0.225, { finish: 0.4, mat: M.SCALE });
+    s.stud(0x3a184c, 0, 0, 0, 0.225, 0.225, 0.225, { finish: 0.4, mat: M.SCALE });
     for (let i = 0; i < 28; i++) {
       const a = i * 2.39996, y = 1 - (i + 0.5) / 14, rr = Math.sqrt(Math.max(0, 1 - y * y));
-      limb(s, 0x261438, [[cos(a) * rr * 0.2, y * 0.2, sin(a) * rr * 0.2, 0.036], [cos(a) * rr * 0.44, y * 0.44, sin(a) * rr * 0.44, 0.004]], { n: 6, steps: 3, finish: 0.85, mat: M.EYE });
+      limb(s, 0x200e30, [[cos(a) * rr * 0.2, y * 0.2, sin(a) * rr * 0.2, 0.036], [cos(a) * rr * 0.44, y * 0.44, sin(a) * rr * 0.44, 0.004]], { n: 6, steps: 3, finish: 0.85, mat: M.EYE });
     }
   },
 };
 
 const GLOW_PROJ = {
-  fire: [0xff7218, 0xffd64a, 0.32], pearl: [0xfff8fc, 0xffc0ec, 0.27], orb: [0xfff8b8, 0xffe878, 0.22],
+  fire: [0xe8500a, 0xf09c18, 0.32], pearl: [0xd0e2f0, 0xc858a8, 0.27], orb: [0xf0b828, 0xe87c18, 0.22],
 };
-const glowMat = (c, op = 0.36) => once('gm_' + c + '_' + op, () => new T.MeshBasicMaterial({
-  color: new T.Color(c).multiplyScalar(1.6), transparent: true, opacity: op, depthWrite: false, blending: T.AdditiveBlending, toneMapped: false,
+const glowMat = (c, op = 0.28) => once('gm_' + c + '_' + op, () => new T.MeshBasicMaterial({
+  color: new T.Color(c).multiplyScalar(1.15), transparent: true, opacity: op, depthWrite: false, blending: T.AdditiveBlending, toneMapped: false,
 }));
 const sphere = () => once('halo', () => new T.SphereGeometry(1, 20, 14));
 
@@ -370,22 +366,22 @@ export function projMesh(kind, carry) {
   const g = new T.Group();
   if (GLOW_PROJ[kind]) {
     const [core, halo, r] = GLOW_PROJ[kind];
-    const m = new T.Mesh(sphere(), once('gc_' + core, () => new T.MeshBasicMaterial({ color: new T.Color(core).multiplyScalar(2.0), toneMapped: false })));
+    const m = new T.Mesh(sphere(), once('gc_' + core, () => new T.MeshBasicMaterial({ color: new T.Color(core).multiplyScalar(1.38), toneMapped: false })));
     m.scale.setScalar(r * 0.72);
-    const h = new T.Mesh(sphere(), glowMat(halo, 0.38));
-    h.scale.setScalar(r * 1.65);
-    const w = new T.Mesh(sphere(), once('gcw', () => new T.MeshBasicMaterial({ color: new T.Color(2.2, 2.2, 2.2), toneMapped: false })));
-    w.scale.setScalar(r * 0.34);
+    const h = new T.Mesh(sphere(), glowMat(halo, 0.30));
+    h.scale.setScalar(r * 1.55);
+    const w = new T.Mesh(sphere(), once('gcw', () => new T.MeshBasicMaterial({ color: new T.Color(1.35, 1.32, 1.20), toneMapped: false })));
+    w.scale.setScalar(r * 0.32);
     g.add(w, m, h);
     return g;
   }
   if (kind === 'bubble') {
-    const b = new T.Mesh(sphere(), once('bubbleMat', () => soapBubbleMat(0.46, 2.1)));
+    const b = new T.Mesh(sphere(), once('bubbleMat', () => soapBubbleMat(0.46, 1.22)));
     b.scale.setScalar(0.62);
     g.add(b);
     const inner = carry === 'urchin' ? projMesh('urchin') : carry === 'j' ? null : carry ? itemMesh(carry) : null;
     if (inner) { inner.scale.setScalar(carry === 'urchin' ? 0.9 : 0.75); g.add(inner); }
-    if (carry === 'j') { const m = new T.Mesh(sphere(), once('jcol', () => new T.MeshStandardMaterial({ color: 0x2f9a8a, roughness: 0.45 }))); m.scale.setScalar(0.25); g.add(m); }
+    if (carry === 'j') { const m = new T.Mesh(sphere(), once('jcol', () => new T.MeshStandardMaterial({ color: 0x186e5e, roughness: 0.45 }))); m.scale.setScalar(0.25); g.add(m); }
     return g;
   }
   const geo = once('pg_' + kind, () => geoOf(PROJ_BUILD[kind]));
@@ -394,8 +390,8 @@ export function projMesh(kind, carry) {
   m.receiveShadow = true;
   g.add(m);
   if (kind === 'pbomb') {
-    const sp = new T.Mesh(sphere(), once('spark', () => new T.MeshBasicMaterial({ color: new T.Color(2.4, 1.9, 0.6), toneMapped: false })));
-    sp.scale.setScalar(0.068);
+    const sp = new T.Mesh(sphere(), once('spark', () => new T.MeshBasicMaterial({ color: new T.Color(1.65, 1.12, 0.25), toneMapped: false })));
+    sp.scale.setScalar(0.064);
     sp.position.set(0.04, 0.43, 0);
     sp.name = 'spark';
     g.add(sp);
@@ -404,7 +400,7 @@ export function projMesh(kind, carry) {
 }
 
 // ───────── Animasyonlu GPU Tehlike Gölgelendiricileri ─────────
-// 1. Lav birikintisi: koyu volkanik kabuk adacıkları arasında akan kızgın HDR magma nehirleri
+// 1. Lav birikintisi: koyu volkanik kabuk adacıkları arasında akan doygun magma nehirleri
 const lavaMat = () => once('lavaShader', () => new T.ShaderMaterial({
   uniforms: { uTime: MAT_UNIFORMS.uTime, uUltra: MAT_UNIFORMS.uUltra },
   vertexShader: /* glsl */ `
@@ -430,12 +426,12 @@ const lavaMat = () => once('lavaShader', () => new T.ShaderMaterial({
       float w1 = sin(vP.x * 9.0 + t + sin(vP.z * 7.0 - t * 0.8));
       float w2 = cos(vP.x * 15.0 - t * 1.3 + vP.z * 12.0);
       float flow = 0.5 + 0.5 * (w1 * 0.6 + w2 * 0.4);
-      vec3 crust = vec3(0.24, 0.07, 0.05);
-      vec3 magma = vec3(1.85, 0.48, 0.06);
-      vec3 hot   = vec3(2.6, 1.95, 0.55);
-      vec3 col = mix(crust, magma, smoothstep(0.22, 0.58, flow));
-      col = mix(col, hot, smoothstep(0.68, 0.94, flow));
-      col *= mix(0.85, 1.15, clamp(uUltra, 0.0, 1.0));
+      vec3 crust = vec3(0.16, 0.04, 0.03);
+      vec3 magma = vec3(1.32, 0.28, 0.03);
+      vec3 hot   = vec3(1.78, 1.02, 0.16);
+      vec3 col = mix(crust, magma, smoothstep(0.24, 0.60, flow));
+      col = mix(col, hot, smoothstep(0.72, 0.96, flow));
+      col *= mix(0.85, 1.05, clamp(uUltra, 0.0, 1.0));
       gl_FragColor = vec4(col, 1.0);
     }
   `,
@@ -444,14 +440,14 @@ const lavaMat = () => once('lavaShader', () => new T.ShaderMaterial({
 export function lavaMesh() {
   const g = new T.Group();
   const geo = once('lavaGeo', () => geoOf((s) => {
-    s.loft(0xff6a1a, [[0, 0.001, 0.001], [0.02, 0.52, 0.44], [0.11, 0.49, 0.41], [0.15, 0.001, 0.001]], { n: 24, steps: 8 });
-    for (let i = 0; i < 7; i++) s.stud(0xffd04a, (i / 6 - 0.5) * 0.72, 0.13, sin(i * 2.7) * 0.2, 0.075, 0.045, 0.065);
+    s.loft(0xdc440c, [[0, 0.001, 0.001], [0.02, 0.52, 0.44], [0.11, 0.49, 0.41], [0.15, 0.001, 0.001]], { n: 24, steps: 8 });
+    for (let i = 0; i < 7; i++) s.stud(0xe89c1c, (i / 6 - 0.5) * 0.72, 0.13, sin(i * 2.7) * 0.2, 0.075, 0.045, 0.065);
   }));
   g.add(new T.Mesh(geo, lavaMat()));
   return g;
 }
 
-// 2. Hayalet alevi: kıvrılarak yükselen soğuk camgöbeği-zümrüt HDR alev sütunu
+// 2. Hayalet alevi: kıvrılarak yükselen doygun zümrüt-camgöbeği hayalet alevi
 const ghostFlameMat = () => once('flameShader', () => new T.ShaderMaterial({
   transparent: true,
   depthWrite: false,
@@ -476,12 +472,12 @@ const ghostFlameMat = () => once('flameShader', () => new T.ShaderMaterial({
     void main() {
       float h = clamp(vP.y / 1.35, 0.0, 1.0);
       float flick = 0.75 + 0.25 * sin(uTime * 16.0 - vP.y * 10.0 + vP.x * 8.0);
-      vec3 core = vec3(1.5, 2.5, 2.2);
-      vec3 mid  = vec3(0.35, 1.85, 1.35);
-      vec3 tip  = vec3(0.22, 0.75, 1.9);
+      vec3 core = vec3(0.45, 1.45, 1.12);
+      vec3 mid  = vec3(0.14, 1.12, 0.82);
+      vec3 tip  = vec3(0.12, 0.44, 1.24);
       vec3 col = mix(core, mid, smoothstep(0.08, 0.52, h));
       col = mix(col, tip, smoothstep(0.55, 1.0, h));
-      float a = clamp((1.0 - h * 0.55) * flick, 0.15, 0.96);
+      float a = clamp((1.0 - h * 0.55) * flick, 0.15, 0.92);
       gl_FragColor = vec4(col * flick, a);
     }
   `,
@@ -492,13 +488,13 @@ export function flameMesh() {
   const geo = once('flameGeo', () => geoOf((s) => {
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * tau;
-      limb(s, i % 2 ? 0x7affd0 : 0x3a9aff, [
+      limb(s, i % 2 ? 0x28c888 : 0x1e68cc, [
         [cos(a) * 0.19, 0, sin(a) * 0.19, 0.17],
         [cos(a + 0.65) * 0.13, 0.62, sin(a + 0.65) * 0.13, 0.11],
         [cos(a + 1.3) * 0.05, 1.36 - (i % 3) * 0.12, sin(a + 1.3) * 0.05, 0.005],
       ], { n: 10 });
     }
-    s.stud(0xd8fff0, 0, 0.32, 0, 0.16, 0.32, 0.16);
+    s.stud(0x52e0b4, 0, 0.32, 0, 0.16, 0.32, 0.16);
   }));
   g.add(new T.Mesh(geo, ghostFlameMat()));
   return g;

@@ -128,9 +128,9 @@ export function rigHero(face){
     if(!m.isMesh)return;
     m.material.side=T.FrontSide;
     if(m.material.normalScale)m.material.normalScale.setScalar(1.05);
-    m.material.color.setHex(0xffebdf);
-    m.material.roughness=.52;
-    m.material.envMapIntensity=1.15;
+    m.material.color.setHex(0xf0d2c0);
+    m.material.roughness=.54;
+    m.material.envMapIntensity=0.72;
     m.castShadow=true;
     m.receiveShadow=true;
     if(!m.material.userData._pbHead){
@@ -139,10 +139,10 @@ export function rigHero(face){
         shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
           vec3 hV=normalize(vViewPosition+vec3(1e-5));
           float hF=pow(max(0.0001,1.0-clamp(dot(normalize(normal+vec3(1e-5)),hV),0.0,1.0)),2.8);
-          outgoingLight+=hF*vec3(0.24,0.09,0.035)+diffuseColor.rgb*vec3(0.08,0.035,0.02);
+          outgoingLight+=hF*vec3(0.11,0.045,0.018)+diffuseColor.rgb*vec3(0.03,0.014,0.008);
           #include <opaque_fragment>`);
       };
-      m.material.customProgramCacheKey=()=>'pb-hero-head-v3';
+      m.material.customProgramCacheKey=()=>'pb-hero-head-v4';
     }
   });
   face.scale.setScalar(.615);

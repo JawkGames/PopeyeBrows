@@ -58,7 +58,7 @@ const DOWN_FS = /* glsl */ `
   }
 `;
 
-// 3. Dual-Kawase 9-tap Tent Upsample (kademeli birleştirme)
+// 3. Dual-Kawase 9-tap Tent Upsample (enerji-korumalı dengeli birleştirme, patlama yok)
 const UP_FS = /* glsl */ `
   uniform sampler2D tLow;
   uniform sampler2D tHigh;
@@ -77,11 +77,11 @@ const UP_FS = /* glsl */ `
     s += texture2D(tLow, vUv + vec2( 0.0, -t.y)).rgb * 2.0;
     s += texture2D(tLow, vUv + vec2( t.x, -t.y)).rgb;
     vec3 high = texture2D(tHigh, vUv).rgb;
-    gl_FragColor = vec4(high + s * (1.0 / 16.0), 1.0);
+    gl_FragColor = vec4(high * 0.55 + s * (0.45 / 16.0), 1.0);
   }
 `;
 
-// 4. Nihai HDR Bileşim: Optik Şok Dalgası + Bloom + Filmic HDR Ton Eşleme + RCAS Keskinleştirme + Renk Derecelendirme
+// 4. Nihai HDR Bileşim: Optik Şok Dalgası + Sıkı HDR Bloom + Renk-Doygunluğunu Koruyan Filmic Ton Eşleme + RCAS
 const COMPOSITE_FS = /* glsl */ `
   uniform sampler2D tScene;
   uniform sampler2D tBloom;
@@ -104,25 +104,26 @@ const COMPOSITE_FS = /* glsl */ `
   uniform float uFlash;
   varying vec2 vUv;
 
-  vec3 acesFilm(vec3 x) {
-    const float a = 2.51;
-    const float b = 0.03;
-    const float c = 2.43;
-    const float d = 0.59;
-    const float e = 0.14;
-    return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+  // Renk doygunluğunu beyazlatmadan koruyan zengin Filmic HDR ton eşleme
+  vec3 richFilmic(vec3 x) {
+    // Önce hafif parlak doygunluk koruması (parlak kırmızı/altın/turkuaz beyaza kaçmaz)
+    float l = dot(x, vec3(0.2126, 0.7152, 0.0722));
+    float mappedL = (l * (2.35 * l + 0.03)) / (l * (2.30 * l + 0.58) + 0.14);
+    vec3 aces = clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+    vec3 chromaPres = clamp(x * (mappedL / max(l, 0.0001)), 0.0, 1.0);
+    return mix(aces, chromaPres, 0.42);
   }
 
   vec3 sampleHDR(vec2 uv) {
     vec3 c = texture2D(tScene, uv).rgb;
-    return min(vec3(16.0), max(vec3(0.0), c));
+    return min(vec3(12.0), max(vec3(0.0), c));
   }
 
   void main() {
     vec2 uv = vUv;
     float chromaAmt = uChroma;
 
-    // Radyal optik şok dalgası kırılması (patlama, boss darbesi, top parçalanması)
+    // Radyal optik şok dalgası kırılması
     if (uShockStrength > 0.001) {
       vec2 delta = uv - uShockCenter;
       delta.x *= uAspect;
@@ -132,11 +133,11 @@ const COMPOSITE_FS = /* glsl */ `
       float ring = exp(-(band * band)) * (1.0 - uShockProgress);
       vec2 dir = delta / max(dist, 0.0001);
       dir.x /= max(uAspect, 0.0001);
-      uv -= dir * ring * uShockStrength * 0.028;
-      chromaAmt += ring * uShockStrength * 0.012;
+      uv -= dir * ring * uShockStrength * 0.024;
+      chromaAmt += ring * uShockStrength * 0.009;
     }
 
-    // RCAS (DLSS/FSR tarzı kontrast-uyarlamalı keskinleştirme) HDR sahnesi üzerinde
+    // RCAS (DLSS/FSR tarzı keskinleştirme)
     vec3 center;
     if (chromaAmt > 0.0005) {
       vec2 dir = (uv - vec2(0.5)) * chromaAmt;
@@ -156,7 +157,6 @@ const COMPOSITE_FS = /* glsl */ `
       vec3 w = sampleHDR(uv + vec2(-uTexel.x, 0.0));
       vec3 mn = min(center, min(min(n, s), min(e, w)));
       vec3 mx = max(center, max(max(n, s), max(e, w)));
-      // Parlak HDR parıltılarda aşırı hale oluşturmayı önlemek için yerel kontrast sınırı
       vec3 amp = clamp(min(mn, max(vec3(0.0), 2.0 - mx)) / max(mx, vec3(0.001)), 0.0, 1.0);
       amp = sqrt(amp);
       vec3 weight = amp * (-uSharpness * 0.22);
@@ -164,43 +164,46 @@ const COMPOSITE_FS = /* glsl */ `
       center = max(vec3(0.0), sharp);
     }
 
-    // Seçici HDR Bloom ekleme
-    vec3 bloom = max(vec3(0.0), texture2D(tBloom, uv).rgb);
+    // Sıkı kontrollü seçici HDR Bloom (beyaz sis yapmaz, yalnız sıcak ışık kaynakları parlar)
+    vec3 bloom = min(vec3(1.2), max(vec3(0.0), texture2D(tBloom, uv).rgb));
     vec3 hdr = center + bloom * uBloomStrength;
 
-    // Anlık şimşek / boss darbesi HDR parlaması
-    hdr += vec3(1.0, 0.96, 0.90) * uFlash * 0.55;
+    // Kontrollü şimşek / boss darbesi vurgusu (asla ekranı tamamen beyazlatmaz)
+    hdr += vec3(0.85, 0.9, 1.0) * min(0.35, uFlash * 0.25);
 
-    // Pozlama + Sinematik ACES Filmic HDR Ton Eşleme
+    // Dengeli pozlama + zengin doygun Filmic ton eşleme
     hdr *= uExposure;
-    vec3 col = acesFilm(hdr);
+    vec3 col = richFilmic(hdr);
 
-    // Dünyaya özel sinematik renk derecelendirme (gölge derinliği & parlak vurgu sıcaklığı)
+    // Zengin gölge derinliği ve canlı doygunluk derecelendirmesi
     float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-    col = mix(col * uTintShadow, col * uTintWarm, smoothstep(0.15, 0.85, luma));
-    // S-eğrisi kontrast & canlılık
-    col = mix(vec3(luma), col, uSaturation);
+    col = mix(col * uTintShadow, col * uTintWarm, smoothstep(0.18, 0.82, luma));
+    // Güçlü, pastel olmayan canlı doygunluk + temiz S-eğrisi kontrast
+    float l2 = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    col = mix(vec3(l2), col, uSaturation);
     col = clamp((col - 0.5) * uContrast + 0.5, 0.0, 1.0);
+    // Derin gölge çapa (pastel griliği keser)
+    col = pow(max(vec3(0.0), col), vec3(1.06));
 
     // Sinematik yumuşak vinyet
     vec2 vigUv = (vUv - 0.5) * vec2(1.0, 0.88);
-    float vig = smoothstep(0.86, 0.34, length(vigUv));
+    float vig = smoothstep(0.88, 0.36, length(vigUv));
     col *= mix(1.0, vig, uVignette);
 
-    // Linear → sRGB dönüşümü + 8-bit şeritlenmeyi (banding) yok eden mikro dither
+    // Linear → sRGB dönüşümü + mikro dither
     col = pow(max(vec3(0.0), col), vec3(1.0 / 2.2));
     float dither = (fract(sin(dot(gl_FragCoord.xy + fract(uTime) * 37.0, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
     gl_FragColor = vec4(clamp(col + dither, 0.0, 1.0), 1.0);
   }
 `;
 
-// Her dünya için sinematik HDR renk derecelendirme profili
+// Her dünya için zengin, doygun ve patlamasız HDR renk profili
 const WORLD_GRADES = {
-  liman:   { exp: 1.08, bloom: 0.34, sat: 1.12, con: 1.05, vig: 0.22, warm: [1.04, 1.01, 0.96], shad: [0.92, 0.97, 1.06] },
-  resif:   { exp: 1.12, bloom: 0.42, sat: 1.16, con: 1.07, vig: 0.28, warm: [0.95, 1.04, 1.06], shad: [0.85, 0.96, 1.08] },
-  ada:     { exp: 1.08, bloom: 0.40, sat: 1.15, con: 1.06, vig: 0.26, warm: [1.08, 0.99, 0.91], shad: [0.95, 0.90, 1.05] },
-  buzul:   { exp: 1.04, bloom: 0.36, sat: 1.10, con: 1.05, vig: 0.22, warm: [1.01, 1.03, 1.06], shad: [0.88, 0.95, 1.08] },
-  hayalet: { exp: 1.18, bloom: 0.50, sat: 1.14, con: 1.09, vig: 0.36, warm: [0.96, 1.05, 1.00], shad: [0.86, 0.88, 1.08] },
+  liman:   { exp: 0.90, bloom: 0.16, sat: 1.26, con: 1.08, vig: 0.22, warm: [1.04, 1.00, 0.94], shad: [0.88, 0.95, 1.08] },
+  resif:   { exp: 0.92, bloom: 0.20, sat: 1.28, con: 1.10, vig: 0.26, warm: [0.94, 1.03, 1.05], shad: [0.82, 0.94, 1.08] },
+  ada:     { exp: 0.90, bloom: 0.18, sat: 1.28, con: 1.09, vig: 0.26, warm: [1.08, 0.97, 0.88], shad: [0.90, 0.84, 1.06] },
+  buzul:   { exp: 0.86, bloom: 0.15, sat: 1.24, con: 1.10, vig: 0.24, warm: [0.99, 1.02, 1.06], shad: [0.82, 0.92, 1.10] },
+  hayalet: { exp: 0.98, bloom: 0.24, sat: 1.24, con: 1.11, vig: 0.34, warm: [0.96, 1.04, 0.98], shad: [0.84, 0.86, 1.10] },
 };
 
 export class PostFX {
@@ -228,7 +231,7 @@ export class PostFX {
     this.prefilterMat = new T.ShaderMaterial({
       vertexShader: FULLSCREEN_VS,
       fragmentShader: PREFILTER_FS,
-      uniforms: { tInput: { value: null }, uThreshold: { value: 1.02 }, uKnee: { value: 0.38 } },
+      uniforms: { tInput: { value: null }, uThreshold: { value: 1.55 }, uKnee: { value: 0.18 } },
       depthTest: false, depthWrite: false,
     });
     this.downMat = new T.ShaderMaterial({
@@ -240,7 +243,7 @@ export class PostFX {
     this.upMat = new T.ShaderMaterial({
       vertexShader: FULLSCREEN_VS,
       fragmentShader: UP_FS,
-      uniforms: { tLow: { value: null }, tHigh: { value: null }, uTexel: { value: new T.Vector2(1, 1) }, uRadius: { value: 1.15 } },
+      uniforms: { tLow: { value: null }, tHigh: { value: null }, uTexel: { value: new T.Vector2(1, 1) }, uRadius: { value: 0.95 } },
       depthTest: false, depthWrite: false,
     });
     this.compMat = new T.ShaderMaterial({
@@ -251,14 +254,14 @@ export class PostFX {
         tBloom: { value: null },
         uTexel: { value: new T.Vector2(1, 1) },
         uAspect: { value: 1.77 },
-        uExposure: { value: 1.08 },
-        uBloomStrength: { value: 0.36 },
+        uExposure: { value: 0.90 },
+        uBloomStrength: { value: 0.16 },
         uSharpness: { value: 0.55 },
         uVignette: { value: 0.24 },
-        uContrast: { value: 1.05 },
-        uSaturation: { value: 1.12 },
-        uTintWarm: { value: new T.Vector3(1.04, 1.01, 0.96) },
-        uTintShadow: { value: new T.Vector3(0.92, 0.97, 1.06) },
+        uContrast: { value: 1.08 },
+        uSaturation: { value: 1.26 },
+        uTintWarm: { value: new T.Vector3(1.04, 1.00, 0.94) },
+        uTintShadow: { value: new T.Vector3(0.88, 0.95, 1.08) },
         uTime: { value: 0 },
         uShockCenter: { value: new T.Vector2(0.5, 0.5) },
         uShockProgress: { value: 0 },
@@ -272,7 +275,6 @@ export class PostFX {
     this.quad.frustumCulled = false;
     this.quadScene.add(this.quad);
 
-    // 1x1 siyah yedek doku (bloom kapalıysa)
     this.blackTex = new T.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1, T.RGBAFormat);
     this.blackTex.needsUpdate = true;
 
@@ -281,7 +283,7 @@ export class PostFX {
     this.shockStr = 0;
     this.chroma = 0;
     this.flash = 0;
-    this.baseBloom = 0.36;
+    this.baseBloom = 0.16;
   }
 
   configure(G) {
